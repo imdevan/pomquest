@@ -99,6 +99,9 @@ type partialConfig struct {
 	Border               *string `toml:"border"`
 	InteractiveDefault   *bool   `toml:"interactive_default"`
 	ListSpacing          *string `toml:"list_spacing"`
+	UpdateTmuxWindow     *bool   `toml:"update_tmux_window"`
+	TmuxProgressBar      *bool   `toml:"tmux_progress_bar"`
+	TmuxInverted         *bool   `toml:"tmux_inverted"`
 }
 
 func readConfig(path string) (*partialConfig, error) {
@@ -158,6 +161,15 @@ func applyPartial(config *domain.Config, partial *partialConfig) {
 	}
 	if partial.ListSpacing != nil {
 		config.ListSpacing = *partial.ListSpacing
+	}
+	if partial.UpdateTmuxWindow != nil {
+		config.UpdateTmuxWindow = *partial.UpdateTmuxWindow
+	}
+	if partial.TmuxProgressBar != nil {
+		config.TmuxProgressBar = *partial.TmuxProgressBar
+	}
+	if partial.TmuxInverted != nil {
+		config.TmuxInverted = *partial.TmuxInverted
 	}
 }
 

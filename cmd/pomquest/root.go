@@ -105,8 +105,11 @@ func runInteractive(cmd *cobra.Command, opts *rootOptions, args []string) error 
 		return fmt.Errorf("failed to run application: %w", err)
 	}
 
-	if app, ok := finalModel.(appModel); ok && app.exitMessage != "" {
-		fmt.Println(app.exitMessage)
+	if app, ok := finalModel.(appModel); ok {
+		app.questing.RestoreTmuxWindow()
+		if app.exitMessage != "" {
+			fmt.Println(app.exitMessage)
+		}
 	}
 
 	return nil

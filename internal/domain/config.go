@@ -22,6 +22,9 @@ type Config struct {
 	InteractiveDefault   bool   `toml:"interactive_default"`
 	ListSpacing          string `toml:"list_spacing"`
 	CharDelay            int    `toml:"char_delay"`
+	UpdateTmuxWindow     bool   `toml:"update_tmux_window"`
+	TmuxProgressBar      bool   `toml:"tmux_progress_bar"`
+	TmuxInverted         bool   `toml:"tmux_inverted"`
 }
 
 // DefaultConfig returns the default configuration values.
@@ -42,6 +45,9 @@ func DefaultConfig() Config {
 		InteractiveDefault:   true,
 		ListSpacing:          "space",
 		CharDelay:            20,
+		UpdateTmuxWindow:     true,
+		TmuxProgressBar:      true,
+		TmuxInverted:         false,
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pomquest/internal/adapters/icon"
 	"github.com/pomquest/internal/adapters/mouse"
+	"github.com/pomquest/internal/adapters/tmux"
 	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/dungeon"
@@ -68,6 +69,9 @@ type Model struct {
 	TurnCycleState     dungeon.TurnCycleState
 	activeDiceAnimator *dice_animation.LineAnimator
 	LogScrollOffset    int
+	tmux               *tmux.Adapter
+	tmuxProgressBar    bool
+	tmuxInverted       bool
 }
 
 // NewModel initializes the questing screen using default DB path.
@@ -263,6 +267,12 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		rng:           rng,
 	}
 
+	if cfg.UpdateTmuxWindow {
+		m.tmux = tmux.New()
+		m.tmuxProgressBar = cfg.TmuxProgressBar
+		m.tmuxInverted = cfg.TmuxInverted
+	}
+
 	if cfg.CharDelay > 0 && len(logs) > 0 {
 		m.activeAction = logs[len(logs)-1]
 		m.activeCharIdx = 1
@@ -287,6 +297,7 @@ func (m Model) Init() tea.Cmd {
 		tea.Tick(time.Second, func(t time.Time) tea.Msg {
 			return tickMsg(t)
 		}),
+		m.tmuxCmd(),
 	}
 	if m.isTyping && m.CharDelay > 0 {
 		cmds = append(cmds, tea.Tick(time.Duration(m.CharDelay)*time.Millisecond, func(t time.Time) tea.Msg {
@@ -431,7 +442,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.AutoTickCounter%30 == 0 || m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
 				m.saveCurrentState()
 			}
-			return m, tea.Batch(cmd, tea.Tick(time.Second, func(t time.Time) tea.Msg {
+			return m, tea.Batch(cmd, m.tmuxCmd(), tea.Tick(time.Second, func(t time.Time) tea.Msg {
 				return tickMsg(t)
 			}))
 		}
@@ -443,6 +454,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			m.saveCurrentState()
+			m.RestoreTmuxWindow()
 			m.Quitted = true
 			return m, tea.Batch(tea.ClearScreen, tea.Quit)
 
@@ -453,6 +465,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.Paused = !m.Paused
 				m.saveCurrentState()
+				return m, m.tmuxCmd()
 			}
 
 		case "k", "up":
@@ -501,6 +514,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+// tmuxCmd returns a command that renames the tmux window to the quest clock.
+// It runs off the UI loop so a slow tmux server never stalls rendering, and
+// only fires while the clock is running (or has just finished).
+func (m Model) tmuxCmd() tea.Cmd {
+	if !m.tmux.IsActive() || m.Paused {
+		return nil
+	}
+	name := tmux.FormatQuestClock(m.ProgressData.CurrentSecs, m.ProgressData.TotalSecs, m.tmuxProgressBar, m.tmuxInverted)
+	adapter := m.tmux
+	return func() tea.Msg {
+		_ = adapter.RenameWindow(name)
+		return nil
+	}
+}
+
+// RestoreTmuxWindow resets the tmux window name to its original value.
+func (m Model) RestoreTmuxWindow() {
+	if m.tmux.IsActive() {
+		_ = m.tmux.Restore()
+	}
 }
 
 func (m *Model) updatePacingDots() {

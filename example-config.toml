@@ -5,6 +5,14 @@ editor = "nvim"
 interactive_default = true
 char_delay = 20
 
+# Tmux
+# Rename the tmux window to the quest clock while questing (no-op outside tmux)
+update_tmux_window = true
+# Show a nerd font moon phase that fills as the quest clock advances
+tmux_progress_bar = true
+# Wane the moon from full to new instead of waxing
+tmux_inverted = false
+
 # UI
 # list_spacing options: compact (title only), tight (title + description, no margin), space (default, with spacing)
 list_spacing = "space"

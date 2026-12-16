@@ -275,6 +275,9 @@ Configuration is stored at `$XDG_CONFIG_HOME/go-cli-template/config.toml` (typic
 |--------|------|---------|-------------|
 | `editor` | string | `nvim` | Editor opened by `config` and other editor-aware commands |
 | `interactive_default` | bool | `false` | Start in interactive TUI mode when no arguments are given |
+| `update_tmux_window` | bool | `true` | Rename the current tmux window to the quest clock while questing (restored on exit) |
+| `tmux_progress_bar` | bool | `true` | Prefix the tmux window name with a Nerd Font moon phase that fills as the quest progresses |
+| `tmux_inverted` | bool | `false` | Wane the moon (full → new) instead of waxing |
 | `list_spacing` | string | `space` | List density: `compact` (title only), `tight` (title + description), `space` (with margins) |
 | `headings` | string | `15` | Heading color |
 | `primary` | string | `02` | Primary accent color |
