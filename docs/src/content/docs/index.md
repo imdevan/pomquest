@@ -1,12 +1,12 @@
 ---
 title: go-cli-template
-description: A generic CLI tool template built with Go, Cobra, and Bubble Tea. This template provides a foundation for building interactive command-line applications with a clean architecture and modern UI components.
+description: Pomodoro quest. Idel, oregon-trail-like, rougelite
 ---
 
 
 <img width="480" height="270" alt="screenshot-2026-02-23_16-30-13" src="https://github.com/user-attachments/assets/65386b56-f06f-47be-9063-5c947b30dc51" />
 
-A generic CLI tool template built with Go, Cobra, and Bubble Tea. This template provides a foundation for building interactive command-line applications with a clean architecture and modern UI components.
+Pomodoro quest. Idel, oregon-trail-like, rougelite
 
 ## Features
 
@@ -128,7 +128,7 @@ Build docs for production.
 
 #### just docs-generate
 
-Running `just docs-generate` (or implicitly via `just docs-dev` / `just docs-build`) runs `go-cli-docs generate`, which:
+Running `just docs-generate` (or implicitly via `just docs-dev` / `just docs-build`) runs `scripts/docs_generate.sh`, which:
 
 1. **Reads `internal/package/package.toml`** and writes `docs/config.mjs` and `docs/sidebar.mjs` with the current project name, description, repository URL, and base path.
 2. **Imports markdown files** from the repository root:
@@ -279,6 +279,9 @@ Configuration is stored at `$XDG_CONFIG_HOME/go-cli-template/config.toml` (typic
 |--------|------|---------|-------------|
 | `editor` | string | `nvim` | Editor opened by `config` and other editor-aware commands |
 | `interactive_default` | bool | `false` | Start in interactive TUI mode when no arguments are given |
+| `update_tmux_window` | bool | `true` | Rename the current tmux window to the quest clock while questing (restored on exit) |
+| `tmux_progress_bar` | bool | `true` | Prefix the tmux window name with a Nerd Font moon phase that fills as the quest progresses |
+| `tmux_inverted` | bool | `false` | Wane the moon (full → new) instead of waxing |
 | `list_spacing` | string | `space` | List density: `compact` (title only), `tight` (title + description), `space` (with margins) |
 | `headings` | string | `15` | Heading color |
 | `primary` | string | `02` | Primary accent color |

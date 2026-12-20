@@ -6,7 +6,9 @@ const apiReference = {
     { label: 'app', link: '/api/app' },
     { label: 'config', link: '/api/config' },
     { label: 'domain', link: '/api/domain' },
+    { label: 'dungeon', link: '/api/dungeon' },
     { label: 'errors', link: '/api/errors' },
+    { label: 'sacred_texts', link: '/api/sacred_texts' },
     { label: 'ui', link: '/api/ui' },
     { label: 'utils', link: '/api/utils' },
     { label: 'workflow', link: '/api/workflow' },
@@ -18,10 +20,10 @@ const apiReference = {
 };
 
 const sidebar = [
-  { label: 'go-cli-template', link: '/' },
+  { label: 'pomquest', link: '/' },
   { label: 'Install', link: '/install' },
   { label: 'Commands', items: [
-    { label: 'go-cli-template', link: '/commands/go-cli-template' },
+    { label: 'pomquest', link: '/commands/pomquest' },
     { label: 'completion', link: '/commands/completion' },
     {
       label: 'config',

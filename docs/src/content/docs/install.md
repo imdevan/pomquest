@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Installation instructions for go-cli-template
+description: Installation instructions for pomquest
 ---
 
 
