@@ -371,35 +371,37 @@ func (m Model) View() string {
 
 	grid := lipgloss.JoinHorizontal(lipgloss.Top, spacerCards...)
 
-	helpKeys := []key.Binding{
-		key.NewBinding(key.WithKeys("←/→", "h/l"), key.WithHelp("←/→", "select hero")),
+	// Keep the help line short: only the keys needed to move through the
+	// screen. 1-4 (jump hero) still works but is not advertised.
+	var helpKeys []key.Binding
+	if len(m.Heroes) > 1 {
+		helpKeys = append(helpKeys, key.NewBinding(key.WithKeys("←/→", "h/l"), key.WithHelp("←/→", "select")))
 	}
 	if m.QuestFlow {
 		helpKeys = append(helpKeys,
-			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reroll hero")),
-			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "to provisions")),
+			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reroll")),
+			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "continue")),
 		)
-	} else if m.ActiveIndex >= 0 && m.ActiveIndex < len(m.Heroes) {
+	} else if m.activeNeedsRecruit() {
+		label := "reroll"
 		if m.Heroes[m.ActiveIndex].IsEmptySlot {
-			helpKeys = append(helpKeys, key.NewBinding(key.WithKeys("r/enter"), key.WithHelp("r", "recruit hero")))
-		} else if m.Heroes[m.ActiveIndex].IsDead {
-			helpKeys = append(helpKeys, key.NewBinding(key.WithKeys("r/enter"), key.WithHelp("r", "reroll dead hero")))
+			label = "recruit"
 		}
+		helpKeys = append(helpKeys, key.NewBinding(key.WithKeys("r/enter"), key.WithHelp("r", label)))
 	}
-	helpKeys = append(helpKeys,
-		key.NewBinding(key.WithKeys("1-4"), key.WithHelp("1-4", "jump hero")),
-		key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "back to hearth")),
-	)
+	helpKeys = append(helpKeys, key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "back")))
 
 	helpComp := ui.NewHelpComponent(m.Theme, helpKeys)
 
-	var sb strings.Builder
-	sb.WriteString(header + "\n\n")
-	sb.WriteString(grid + "\n\n")
-	sb.WriteString(helpComp.View())
-
-	contentStyle := lipgloss.NewStyle().Align(lipgloss.Left)
-	content := contentStyle.Render(sb.String())
+	// Center each row within the block so the hero cards sit centered on
+	// screen even when the header or help line is wider than the card grid.
+	content := lipgloss.JoinVertical(lipgloss.Center,
+		header,
+		"",
+		grid,
+		"",
+		strings.TrimRight(helpComp.View(), "\n"),
+	)
 
 	if m.Width > 0 && m.Height > 0 {
 		return lipgloss.Place(m.Width, m.Height, lipgloss.Center, lipgloss.Center, content)

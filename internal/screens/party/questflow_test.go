@@ -72,7 +72,14 @@ func TestQuestFlow_ViewShowsAssembleTitleAndHelp(t *testing.T) {
 	if !strings.Contains(view, "ASSEMBLE YOUR PARTY") {
 		t.Errorf("expected quest flow title, got:\n%s", view)
 	}
-	if !strings.Contains(view, "to provisions") {
-		t.Errorf("expected 'to provisions' help, got:\n%s", view)
+	for _, want := range []string{"select", "reroll", "continue", "back"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("expected %q in help, got:\n%s", want, view)
+		}
+	}
+	for _, unwanted := range []string{"jump hero", "1-4"} {
+		if strings.Contains(view, unwanted) {
+			t.Errorf("expected %q removed from help, got:\n%s", unwanted, view)
+		}
 	}
 }
