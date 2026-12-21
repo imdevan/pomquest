@@ -19,8 +19,6 @@ type Choice int
 
 const (
 	ChoiceQuest Choice = iota
-	ChoiceParty
-	ChoiceProvision
 	ChoiceHoard
 	ChoiceSettings
 	ChoiceQuit
@@ -55,11 +53,9 @@ func defaultChoices(isQuesting bool) []string {
 	}
 	return []string{
 		firstOption,
-		"2. 👥 Party",
-		"3. 🎒 Provisions",
-		"4. 💎 View Dragon Hoard",
-		"5. ⚙  Settings & Config",
-		"6. 🚪 Quit",
+		"2. 💎 View Dragon Hoard",
+		"3. ⚙  Settings & Config",
+		"4. 🚪 Quit",
 	}
 }
 
@@ -197,18 +193,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.triggerChoiceSelection(ChoiceQuest)
 		case "2":
 			m.Cursor = 1
-			return m.triggerChoiceSelection(ChoiceParty)
+			return m.triggerChoiceSelection(ChoiceHoard)
 		case "3":
 			m.Cursor = 2
-			return m.triggerChoiceSelection(ChoiceProvision)
+			return m.triggerChoiceSelection(ChoiceSettings)
 		case "4":
 			m.Cursor = 3
-			return m.triggerChoiceSelection(ChoiceHoard)
-		case "5":
-			m.Cursor = 4
-			return m.triggerChoiceSelection(ChoiceSettings)
-		case "6":
-			m.Cursor = 5
 			return m.triggerChoiceSelection(ChoiceQuit)
 
 		case "enter", "space":
@@ -220,12 +210,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) triggerChoiceSelection(choice Choice) (tea.Model, tea.Cmd) {
-	if choice == ChoiceQuest && m.CurrentPartySize <= 0 {
-		m.Selected = -1
-		m.StatusNotice = "⚠️ Cannot start a quest with 0 party members! Recruit heroes in Party screen first."
-		return m, nil
-	}
-
 	m.FocusedIndex = int(choice)
 	m.Selected = choice
 	return m, tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg {
@@ -233,13 +217,9 @@ func (m Model) triggerChoiceSelection(choice Choice) (tea.Model, tea.Cmd) {
 	})
 }
 
+// A new quest no longer requires living heroes: the quest flow recruits a full
+// party before setting out (Feature 4).
 func (m Model) handleChoiceSelection(choice Choice) (tea.Model, tea.Cmd) {
-	if choice == ChoiceQuest && m.CurrentPartySize <= 0 {
-		m.Selected = -1
-		m.StatusNotice = "⚠️ Cannot start a quest with 0 party members! Recruit heroes in Party screen first."
-		return m, nil
-	}
-
 	m.Selected = choice
 	return m, tea.Quit
 }
@@ -256,7 +236,7 @@ func (m Model) View() string {
 	helpKeys := []key.Binding{
 		key.NewBinding(key.WithKeys("up/down", "j/k"), key.WithHelp("↑/↓", "navigate")),
 		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "select")),
-		key.NewBinding(key.WithKeys("1-6"), key.WithHelp("1-6", "quick select")),
+		key.NewBinding(key.WithKeys("1-4"), key.WithHelp("1-4", "quick select")),
 		key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
 	}
 

@@ -27,9 +27,14 @@ type Model struct {
 	Cart         map[int]int
 	Cursor       int
 	StatusNotice string
-	Quitted      bool
-	Width        int
-	Height       int
+	// QuestFlow marks the store as the second step of the new quest flow
+	// (party -> provisions -> path). The purchase row then also sets out.
+	QuestFlow bool
+	// Completed is set when the party sets out from the store in QuestFlow mode.
+	Completed bool
+	Quitted   bool
+	Width     int
+	Height    int
 }
 
 // NewModel initializes the provisions store screen with active party data from default DB path.
@@ -87,7 +92,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				parsed := mouse.ParseEvent(msg)
 				if parsed.Type == mouse.EventClick {
 					if i == len(m.Catalog) {
-						m.executePurchase()
+						m.confirmPurchaseRow()
 					} else {
 						m.Cart[i]++
 					}
@@ -132,7 +137,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case "enter", "space":
 			if m.Cursor == len(m.Catalog) {
-				m.executePurchase()
+				m.confirmPurchaseRow()
 			} else {
 				m.Cart[m.Cursor]++
 			}
@@ -155,6 +160,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// confirmPurchaseRow buys the cart. In QuestFlow mode an empty cart or a
+// successful purchase also completes the store step.
+func (m *Model) confirmPurchaseRow() {
+	if m.QuestFlow && m.calculateGrandTotal() <= 0 {
+		m.Completed = true
+		return
+	}
+	if m.executePurchase() && m.QuestFlow {
+		m.Completed = true
+	}
+}
+
 func (m Model) calculateGrandTotal() int {
 	total := 0
 	for idx, qty := range m.Cart {
@@ -165,17 +182,17 @@ func (m Model) calculateGrandTotal() int {
 	return total
 }
 
-func (m *Model) executePurchase() {
+func (m *Model) executePurchase() bool {
 	grandTotal := m.calculateGrandTotal()
 	if grandTotal <= 0 {
 		m.StatusNotice = "⚠️ Cart is empty. Adjust item quantities to purchase supplies."
-		return
+		return false
 	}
 
 	partyCoins := app.TotalCoins(m.Party)
 	if grandTotal > partyCoins {
 		m.StatusNotice = fmt.Sprintf("⚠️ Insufficient coins! Required: %s, Purse: %s.", app.FormatCoins(grandTotal), app.FormatCoins(partyCoins))
-		return
+		return false
 	}
 
 	// Deduct coin values after purchase (24.8)
@@ -211,6 +228,7 @@ func (m *Model) executePurchase() {
 
 	m.Cart = make(map[int]int)
 	m.StatusNotice = fmt.Sprintf("✅ Purchase complete! Total spent: %s. Remaining Purse: %s.", app.FormatCoins(grandTotal), app.FormatCoins(newCoins))
+	return true
 }
 
 // View renders the Provisions General Store UI screen.
@@ -285,11 +303,13 @@ func (m Model) View() string {
 
 	// 24.8: Last option is Purchase row (item: purchase, cost: blank, subtotal: Total: <Grand Total>)
 	grandTotal := m.calculateGrandTotal()
-	purchaseCol := "🛒 Complete Purchase"
+	purchaseLabel := "🛒 Complete Purchase"
+	if m.QuestFlow {
+		purchaseLabel = "🛒 Purchase & Set Out"
+	}
+	purchaseCol := "  " + purchaseLabel
 	if m.Cursor == len(m.Catalog) {
-		purchaseCol = "▶ 🛒 Complete Purchase"
-	} else {
-		purchaseCol = "  🛒 Complete Purchase"
+		purchaseCol = "▶ " + purchaseLabel
 	}
 	purchaseCol = mouse.Mark(fmt.Sprintf("provisions_row_%d", len(m.Catalog)), purchaseCol)
 	totalStr := fmt.Sprintf("Total: %s", app.FormatCoins(grandTotal))
@@ -330,7 +350,11 @@ func (m Model) View() string {
 		MarginTop(1).
 		MarginBottom(1).
 		Foreground(m.Theme.Muted)
-	sb.WriteString(helpStyle.Render("[↑/↓/j/k] Select Row  [+/->/Enter] Qty+  [-/<-] Qty-  [q/esc/b] Back to Hearth") + "\n\n")
+	helpText := "[↑/↓/j/k] Select Row  [+/->/Enter] Qty+  [-/<-] Qty-  [q/esc/b] Back to Hearth"
+	if m.QuestFlow {
+		helpText = "[↑/↓/j/k] Select Row  [+/->/Enter] Qty+  [-/<-] Qty-  [Enter on 🛒] Set Out  [q/esc/b] Back to Hearth"
+	}
+	sb.WriteString(helpStyle.Render(helpText) + "\n\n")
 
 	// 24.4: Render shared party card component under store
 	curSize := m.Party.CurrentPartySize

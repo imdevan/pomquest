@@ -59,42 +59,41 @@ func TestDashboardScreen_PartyDisplayAndCoins(t *testing.T) {
 	}
 }
 
-func TestDashboardScreen_CannotQuestWithZeroPartyMembers(t *testing.T) {
+func TestDashboardScreen_NewQuestAllowedWithZeroPartyMembers(t *testing.T) {
 	cfg := domain.DefaultConfig()
 	model := NewModel(cfg) // CurrentPartySize is 0
 
-	// Attempt to select "1. Quest!" with 0 party members
+	// Feature 4: the new quest flow recruits a full party, so an empty party may start a quest.
 	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
 	m := updated.(Model)
-
-	// 28.4: do not allow players with 0 current party members to "Quest!"
-	if m.Selected == ChoiceQuest {
-		t.Errorf("expected Selected to NOT be ChoiceQuest when party size is 0, got ChoiceQuest")
-	}
-	if cmd != nil {
-		t.Errorf("expected nil cmd (no quit) when Quest selection is blocked, got %v", cmd)
-	}
-	if !strings.Contains(m.StatusNotice, "Cannot start a quest with 0 party members") {
-		t.Errorf("expected status notice warning about 0 party members, got %q", m.StatusNotice)
-	}
-
-	// Now update party data to have 1 member
-	party := app.Party{
-		MaxPartySize: 4,
-		Heroes: []app.Hero{
-			{Creature: app.Creature{Noun: app.Noun{Name: "Aragorn"}}, Class: "paladin"},
-		},
-	}
-	m.UpdatePartyData(party)
-
-	// Select "1. Quest!" now with 1 party member
-	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
-	m = updated.(Model)
 	if m.Selected != ChoiceQuest {
-		t.Errorf("expected Selected to be ChoiceQuest when party size > 0, got %v", m.Selected)
+		t.Errorf("expected Selected to be ChoiceQuest with 0 party members, got %v", m.Selected)
 	}
 	if cmd == nil {
-		t.Errorf("expected quit cmd to transition screen when Quest is allowed")
+		t.Errorf("expected cmd to transition screen when Quest is selected")
+	}
+	if m.StatusNotice != "" {
+		t.Errorf("expected no status notice, got %q", m.StatusNotice)
+	}
+}
+
+func TestDashboardScreen_MenuHasNoPartyOrProvisions(t *testing.T) {
+	m := NewModel(domain.DefaultConfig())
+	if len(m.Choices) != 4 {
+		t.Fatalf("expected 4 menu choices, got %d: %v", len(m.Choices), m.Choices)
+	}
+	for _, c := range m.Choices {
+		if strings.Contains(c, "Party") || strings.Contains(c, "Provisions") {
+			t.Errorf("expected Party/Provisions removed from main menu, found %q", c)
+		}
+	}
+
+	quick := map[string]Choice{"2": ChoiceHoard, "3": ChoiceSettings, "4": ChoiceQuit}
+	for k, want := range quick {
+		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+		if got := updated.(Model).Selected; got != want {
+			t.Errorf("key %s: expected %v, got %v", k, want, got)
+		}
 	}
 }
 

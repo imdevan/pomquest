@@ -2,18 +2,21 @@ package main
 
 import (
 	"fmt"
+	"math/rand"
 	"os"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 
+	"github.com/pomquest/internal/adapters/mouse"
 	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/config"
 	"github.com/pomquest/internal/domain"
-	"github.com/pomquest/internal/adapters/mouse"
 	pkg "github.com/pomquest/internal/package"
+	"github.com/pomquest/internal/sacred_texts"
 	"github.com/pomquest/internal/screens/dashboard"
 	"github.com/pomquest/internal/screens/hoard"
 	"github.com/pomquest/internal/screens/party"
@@ -178,6 +181,21 @@ func (m appModel) returnToDashboard() (tea.Model, tea.Cmd) {
 	return m, tea.Batch(tea.ClearScreen, m.dashboard.Init())
 }
 
+// startNewQuestFlow begins the new quest flow: party -> provisions -> path -> questing.
+// Empty and fallen party slots are filled with fresh recruits so the party
+// always starts full; the player may then reroll any hero.
+func (m appModel) startNewQuestFlow() (tea.Model, tea.Cmd) {
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	_, _ = sacred_texts.FillPartyToPath(m.dbPath, rng)
+
+	activeParty, _ := app.LoadActivePartyFromPath(m.dbPath)
+	m.state = screenParty
+	m.party = party.NewModelFromParty(m.cfg, activeParty)
+	m.party.QuestFlow = true
+	m.party.SetDimensions(m.width, m.height)
+	return m, m.party.Init()
+}
+
 func (m appModel) Init() tea.Cmd {
 	return tea.Batch(m.dashboard.Init(), mouse.EnableMouseCmd())
 }
@@ -211,21 +229,7 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.questing.SetDimensions(m.width, m.height)
 						return m, m.questing.Init()
 					}
-					m.state = screenPath
-					m.path = path.NewModelWithDBPath(m.cfg, m.dbPath)
-					m.path.SetDimensions(m.width, m.height)
-					return m, m.path.Init()
-				case dashboard.ChoiceParty:
-					m.state = screenParty
-					activeParty, _ := app.LoadActivePartyFromPath(m.dbPath)
-					m.party = party.NewModelFromParty(m.cfg, activeParty)
-					m.party.SetDimensions(m.width, m.height)
-					return m, m.party.Init()
-				case dashboard.ChoiceProvision:
-					m.state = screenProvisions
-					m.provisions = provisions.NewModelWithDBPath(m.cfg, m.dbPath)
-					m.provisions.SetDimensions(m.width, m.height)
-					return m, m.provisions.Init()
+					return m.startNewQuestFlow()
 				case dashboard.ChoiceHoard:
 					m.state = screenHoard
 					m.hoard = hoard.NewModel(m.cfg)
@@ -280,6 +284,14 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.reroll = reroll.NewModel(m.cfg, pModel.RerollTargetIndex)
 				m.reroll.SetDimensions(m.width, m.height)
 				return m, m.reroll.Init()
+			}
+			if pModel.Completed {
+				m.party.Completed = false
+				m.state = screenProvisions
+				m.provisions = provisions.NewModelWithDBPath(m.cfg, m.dbPath)
+				m.provisions.QuestFlow = pModel.QuestFlow
+				m.provisions.SetDimensions(m.width, m.height)
+				return m, m.provisions.Init()
 			}
 			if pModel.Quitted {
 				return m.returnToDashboard()
@@ -346,6 +358,12 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		newP, cmd := m.provisions.Update(msg)
 		if pModel, ok := newP.(provisions.Model); ok {
 			m.provisions = pModel
+			if pModel.Completed {
+				m.state = screenPath
+				m.path = path.NewModelWithDBPath(m.cfg, m.dbPath)
+				m.path.SetDimensions(m.width, m.height)
+				return m, m.path.Init()
+			}
 			if pModel.Quitted {
 				return m.returnToDashboard()
 			}

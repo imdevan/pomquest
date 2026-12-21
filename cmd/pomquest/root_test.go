@@ -39,14 +39,15 @@ func TestResolvedVersion(t *testing.T) {
 
 func TestAppModel_SettingsNavigation(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	app := newAppModel(cfg)
+	// Use a temp DB: never touch the user's real save from tests.
+	app := newAppModelWithDB(cfg, filepath.Join(t.TempDir(), "settings_nav_test.db"))
 
 	if app.state != screenDashboard {
 		t.Fatalf("expected initial state screenDashboard, got %v", app.state)
 	}
 
-	// Move to ChoiceSettings (index 4) on dashboard
-	for i := 0; i < 4; i++ {
+	// Move to ChoiceSettings (index 2) on dashboard
+	for i := 0; i < 2; i++ {
 		updated, _ := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
 		app = updated.(appModel)
 	}
@@ -76,49 +77,86 @@ func TestAppModel_SettingsNavigation(t *testing.T) {
 	}
 }
 
-func TestAppModel_PathNavigation(t *testing.T) {
+func TestAppModel_NewQuestFlow(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "path_nav_test.db")
+	dbPath := filepath.Join(t.TempDir(), "new_quest_flow_test.db")
 
 	appModelObj := newAppModelWithDB(cfg, dbPath)
-
 	if appModelObj.state != screenDashboard {
 		t.Fatalf("expected initial state screenDashboard, got %v", appModelObj.state)
 	}
 
-	// 1. Choice 0 is ChoiceQuest. Press '1' to trigger choice quest when party size is 0
+	// 1. New Quest with an empty party -> party screen with a full, recruited party
 	updated, _ := appModelObj.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
 	appModelObj = updated.(appModel)
-
-	if appModelObj.state != screenDashboard {
-		t.Fatalf("expected state to remain screenDashboard when party size is 0, got %v", appModelObj.state)
+	if appModelObj.state != screenParty {
+		t.Fatalf("expected state screenParty after New Quest, got %v", appModelObj.state)
+	}
+	if !appModelObj.party.QuestFlow {
+		t.Fatalf("expected party screen in QuestFlow mode")
+	}
+	for i, h := range appModelObj.party.Heroes {
+		if h.IsEmptySlot || h.IsDead {
+			t.Fatalf("expected full party, slot %d is empty/dead: %+v", i, h)
+		}
+	}
+	saved, _ := app.LoadActivePartyFromPath(dbPath)
+	if !app.HasLivingPartyMembers(saved) {
+		t.Fatalf("expected recruited heroes persisted to DB")
 	}
 
-	// 2. Add hero to party
-	db, err := app.InitDB(dbPath)
-	if err != nil {
-		t.Fatalf("InitDB failed: %v", err)
-	}
-	hero := app.Hero{
-		Creature: app.Creature{
-			Noun:  app.Noun{Name: "Conan"},
-			HP:    10,
-			MaxHP: 10,
-		},
-		Class: "barbarian",
-	}
-	if err := app.ReplaceOrAddHeroInParty(db, 0, hero); err != nil {
-		t.Fatalf("ReplaceOrAddHeroInParty failed: %v", err)
-	}
-
-	// Reload appModel with hero in party
-	appModelObj = newAppModelWithDB(cfg, dbPath)
-	updated, _ = appModelObj.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	// 2. r -> reroll screen, esc -> back to party (still in quest flow)
+	updated, _ = appModelObj.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
 	appModelObj = updated.(appModel)
+	if appModelObj.state != screenReroll {
+		t.Fatalf("expected state screenReroll after r, got %v", appModelObj.state)
+	}
+	updated, _ = appModelObj.Update(tea.KeyMsg{Type: tea.KeyEscape})
+	appModelObj = updated.(appModel)
+	if appModelObj.state != screenParty || !appModelObj.party.QuestFlow {
+		t.Fatalf("expected back on quest-flow party screen, got state %v", appModelObj.state)
+	}
 
+	// 3. enter -> provisions
+	updated, _ = appModelObj.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	appModelObj = updated.(appModel)
+	if appModelObj.state != screenProvisions {
+		t.Fatalf("expected state screenProvisions after confirming party, got %v", appModelObj.state)
+	}
+
+	// 4. Jump to purchase row (wraps from top) and set out with empty cart -> path
+	updated, _ = appModelObj.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	appModelObj = updated.(appModel)
+	updated, _ = appModelObj.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	appModelObj = updated.(appModel)
 	if appModelObj.state != screenPath {
-		t.Fatalf("expected state screenPath after selecting ChoiceQuest with active party, got %v", appModelObj.state)
+		t.Fatalf("expected state screenPath after setting out from provisions, got %v", appModelObj.state)
+	}
+
+	// 5. pick a path -> questing
+	updated, _ = appModelObj.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	appModelObj = updated.(appModel)
+	if appModelObj.state != screenQuesting {
+		t.Fatalf("expected state screenQuesting after path selection, got %v", appModelObj.state)
+	}
+}
+
+func TestAppModel_NewQuestFlow_QuitReturnsToDashboard(t *testing.T) {
+	cfg := domain.DefaultConfig()
+	dbPath := filepath.Join(t.TempDir(), "new_quest_quit_test.db")
+	m := newAppModelWithDB(cfg, dbPath)
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	m = updated.(appModel)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(appModel)
+	if m.state != screenProvisions {
+		t.Fatalf("expected screenProvisions, got %v", m.state)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEscape})
+	m = updated.(appModel)
+	if m.state != screenDashboard {
+		t.Fatalf("expected screenDashboard after leaving provisions, got %v", m.state)
 	}
 }
 
@@ -150,8 +188,17 @@ func TestAppModel_ContinueQuestNavigation(t *testing.T) {
 		t.Errorf("expected IsQuesting false initially")
 	}
 
-	// 2. Select Quest (1) -> enters path
+	// 2. Select Quest (1) -> party -> provisions -> path
 	updated, _ := appObj.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	appObj = updated.(appModel)
+	if appObj.state != screenParty {
+		t.Fatalf("expected state screenParty, got %v", appObj.state)
+	}
+	updated, _ = appObj.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	appObj = updated.(appModel)
+	updated, _ = appObj.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	appObj = updated.(appModel)
+	updated, _ = appObj.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	appObj = updated.(appModel)
 	if appObj.state != screenPath {
 		t.Fatalf("expected state screenPath, got %v", appObj.state)

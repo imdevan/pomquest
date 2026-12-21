@@ -27,9 +27,14 @@ type Model struct {
 	PressedHeroIndex  int
 	NavToReroll       bool
 	RerollTargetIndex int
-	Quitted           bool
-	Width             int
-	Height            int
+	// QuestFlow marks the party screen as the first step of the new quest flow
+	// (party -> provisions -> path). Any hero may be rerolled and enter sets out.
+	QuestFlow bool
+	// Completed is set when the player confirms the party in QuestFlow mode.
+	Completed bool
+	Quitted   bool
+	Width     int
+	Height    int
 }
 
 // NewModel initializes the party screen model with default party roster data.
@@ -236,8 +241,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.Quitted = true
 			return m, tea.Quit
 
-		case "r", "enter", "space":
-			if m.ActiveIndex >= 0 && m.ActiveIndex < len(m.Heroes) && (m.Heroes[m.ActiveIndex].IsDead || m.Heroes[m.ActiveIndex].IsEmptySlot) {
+		case "r", "enter", "space", " ":
+			if m.QuestFlow {
+				return m.handleQuestFlowKey(msg.String())
+			}
+			if m.activeNeedsRecruit() {
 				m.NavToReroll = true
 				m.RerollTargetIndex = m.ActiveIndex
 				return m, tea.Quit
@@ -276,6 +284,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	return m, nil
+}
+
+func (m Model) activeNeedsRecruit() bool {
+	return m.ActiveIndex >= 0 && m.ActiveIndex < len(m.Heroes) && (m.Heroes[m.ActiveIndex].IsDead || m.Heroes[m.ActiveIndex].IsEmptySlot)
+}
+
+// handleQuestFlowKey handles r/enter while assembling a party for a new quest:
+// r rerolls the selected hero (alive or not); enter recruits into an empty or
+// fallen slot, otherwise confirms the party and moves on to provisions.
+func (m Model) handleQuestFlowKey(k string) (tea.Model, tea.Cmd) {
+	inRange := m.ActiveIndex >= 0 && m.ActiveIndex < len(m.Heroes)
+	if inRange && (k == "r" || m.activeNeedsRecruit()) {
+		m.NavToReroll = true
+		m.RerollTargetIndex = m.ActiveIndex
+		return m, nil
+	}
+	if k != "r" {
+		m.Completed = true
+	}
 	return m, nil
 }
 
@@ -318,7 +346,11 @@ func (m Model) View() string {
 		Foreground(m.Theme.Primary).
 		MarginBottom(1)
 
-	header := titleStyle.Render("👥 PARTY MEMBERS & HERO STATS")
+	title := "👥 PARTY MEMBERS & HERO STATS"
+	if m.QuestFlow {
+		title = "👥 ASSEMBLE YOUR PARTY"
+	}
+	header := titleStyle.Render(title)
 
 	var cards []string
 	for i, h := range m.Heroes {
@@ -342,7 +374,12 @@ func (m Model) View() string {
 	helpKeys := []key.Binding{
 		key.NewBinding(key.WithKeys("←/→", "h/l"), key.WithHelp("←/→", "select hero")),
 	}
-	if m.ActiveIndex >= 0 && m.ActiveIndex < len(m.Heroes) {
+	if m.QuestFlow {
+		helpKeys = append(helpKeys,
+			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reroll hero")),
+			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "to provisions")),
+		)
+	} else if m.ActiveIndex >= 0 && m.ActiveIndex < len(m.Heroes) {
 		if m.Heroes[m.ActiveIndex].IsEmptySlot {
 			helpKeys = append(helpKeys, key.NewBinding(key.WithKeys("r/enter"), key.WithHelp("r", "recruit hero")))
 		} else if m.Heroes[m.ActiveIndex].IsDead {
