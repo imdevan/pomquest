@@ -12,6 +12,7 @@ import (
 	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/ui"
+	"github.com/pomquest/internal/ui/help"
 )
 
 // ViewState tracks which sub-view is active on the Settings screen.
@@ -54,6 +55,7 @@ type Model struct {
 	Quitted         bool
 	Width           int
 	Height          int
+	Help            help.Model
 }
 
 // NewModel initializes the Settings screen with default options.
@@ -108,6 +110,11 @@ func (m Model) Init() tea.Cmd {
 
 // Update handles messages and input for the settings screen.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var handled bool
+	if m.Help, handled = m.Help.Update(msg); handled {
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.Width = msg.Width
@@ -266,8 +273,34 @@ func musicStatus(muted bool) string {
 	return "Playing"
 }
 
+// HelpKeys lists every keybinding for the current sub-view, shown in the "?" popup.
+func (m Model) HelpKeys() []key.Binding {
+	if m.State == StateConfirmReset {
+		return []key.Binding{
+			help.Bind("←/→ h/l", "choose"),
+			help.Bind("y", "yes, reset"),
+			help.Bind("n/esc", "no, cancel"),
+			help.Bind("enter", "confirm choice"),
+		}
+	}
+	return []key.Binding{
+		help.Bind("↑/↓ k/j", "navigate"),
+		help.Bind("enter/space", "select"),
+		help.Bind("1-5", "quick select"),
+		help.Bind("r", "reset database"),
+		help.Bind("s", "toggle sound effects"),
+		help.Bind("m", "toggle music"),
+		help.Bind("c", "credits"),
+		help.Bind("q/esc/b", "back"),
+	}
+}
+
 // View renders the Settings screen view.
 func (m Model) View() string {
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+}
+
+func (m Model) view() string {
 	if m.Quitted {
 		return ""
 	}
@@ -303,20 +336,13 @@ func (m Model) View() string {
 
 	headerComp := NewHeaderComponent(m.Theme)
 
-	helpKeys := []key.Binding{
-		key.NewBinding(key.WithKeys("up/down", "j/k"), key.WithHelp("↑/↓", "navigate")),
-		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "select")),
-		key.NewBinding(key.WithKeys("1-5"), key.WithHelp("1-5", "quick select")),
-		key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "back")),
-	}
-
-	helpComp := NewHelpComponent(m.Theme, helpKeys)
+	helpHint := m.Help.WithTheme(m.Theme).Hint()
 
 	if m.State == StateConfirmReset {
 		var sb strings.Builder
 		sb.WriteString(headerComp.View())
 		sb.WriteString(m.ConfirmReset.View() + "\n")
-		sb.WriteString(helpComp.View())
+		sb.WriteString(helpHint)
 
 		contentStyle := lipgloss.NewStyle().Align(lipgloss.Left)
 		content := contentStyle.Render(sb.String())
@@ -330,7 +356,7 @@ func (m Model) View() string {
 	// Find the maximum line width of all other text on the page (sans margin)
 	otherTexts := []string{
 		headerComp.View(),
-		helpComp.View(),
+		helpHint,
 	}
 	if m.StatusNotice != "" {
 		otherTexts = append(otherTexts, m.StatusNotice)
@@ -363,7 +389,7 @@ func (m Model) View() string {
 		sb.WriteString("\n" + lipgloss.NewStyle().Foreground(m.Theme.TextHighlight).Render(m.StatusNotice) + "\n")
 	}
 
-	sb.WriteString(helpComp.View())
+	sb.WriteString(helpHint)
 
 	contentStyle := lipgloss.NewStyle().Align(lipgloss.Left)
 	content := contentStyle.Render(sb.String())

@@ -68,18 +68,41 @@ func TestNonQuestFlow_RIgnoresLivingHero(t *testing.T) {
 }
 
 func TestQuestFlow_ViewShowsAssembleTitleAndHelp(t *testing.T) {
-	view := questFlowModel().View()
+	m := questFlowModel()
+	view := m.View()
 	if !strings.Contains(view, "ASSEMBLE YOUR PARTY") {
 		t.Errorf("expected quest flow title, got:\n%s", view)
 	}
-	for _, want := range []string{"select", "reroll", "continue", "back"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("expected %q in help, got:\n%s", want, view)
+	// The footer only advertises the help popup.
+	if !strings.Contains(view, "?: help") {
+		t.Errorf("expected '?: help' hint in footer, got:\n%s", view)
+	}
+	if strings.Contains(view, "reroll selected hero") {
+		t.Errorf("expected full keybindings hidden until '?' is pressed, got:\n%s", view)
+	}
+
+	// "?" opens the popup with every keybinding.
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	got := updated.(Model)
+	if !got.Help.Visible {
+		t.Fatalf("expected '?' to open the help popup")
+	}
+	popup := got.View()
+	for _, want := range []string{"reroll selected hero", "back to the hearth", "close help"} {
+		if !strings.Contains(popup, want) {
+			t.Errorf("expected %q in help popup, got:\n%s", want, popup)
 		}
 	}
-	for _, unwanted := range []string{"jump hero", "1-4"} {
-		if strings.Contains(view, unwanted) {
-			t.Errorf("expected %q removed from help, got:\n%s", unwanted, view)
-		}
+
+	// While open, keys are swallowed; esc closes it without leaving the screen.
+	updated, _ = got.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	got = updated.(Model)
+	if got.NavToReroll {
+		t.Errorf("expected keys swallowed while help is open")
+	}
+	updated, _ = got.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	got = updated.(Model)
+	if got.Help.Visible || got.Quitted {
+		t.Errorf("expected esc to close help only, visible=%v quitted=%v", got.Help.Visible, got.Quitted)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/pomquest/internal/dungeon"
 	"github.com/pomquest/internal/sacred_texts"
 	"github.com/pomquest/internal/ui"
+	"github.com/pomquest/internal/ui/help"
 )
 
 // Model represents the path screen state and interaction.
@@ -33,6 +34,7 @@ type Model struct {
 	Quitted          bool
 	Width            int
 	Height           int
+	Help             help.Model
 	DBPath           string
 	PartySize        int
 	StatusNotice     string
@@ -133,6 +135,11 @@ func confirmPathCmd() tea.Cmd {
 
 // Update handles key messages and state changes for the path screen.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var handled bool
+	if m.Help, handled = m.Help.Update(msg); handled {
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case confirmPathMsg:
 		m.PressedPathIndex = -1
@@ -225,7 +232,22 @@ func (m Model) confirmPathSelection() (tea.Model, tea.Cmd) {
 }
 
 // View renders the path screen UI.
+// HelpKeys lists every keybinding on the path screen, shown in the "?" popup.
+func (m Model) HelpKeys() []key.Binding {
+	return []key.Binding{
+		help.Bind("←/→ h/l", "select path"),
+		help.Bind("1-3", "jump to path"),
+		help.Bind("r", "reroll paths"),
+		help.Bind("enter/space", "confirm path"),
+		help.Bind("q/esc", "cancel"),
+	}
+}
+
 func (m Model) View() string {
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+}
+
+func (m Model) view() string {
 	if m.Quitted {
 		return ""
 	}
@@ -346,20 +368,6 @@ func (m Model) View() string {
 		contentWidth = headerWidth
 	}
 
-	maxHelpWidth := contentWidth - 4
-	if maxHelpWidth < gridWidth {
-		maxHelpWidth = gridWidth
-	}
-
-	helpKeys := []key.Binding{
-		key.NewBinding(key.WithKeys("←/→", "h/l"), key.WithHelp("←/→", "select path")),
-		key.NewBinding(key.WithKeys("1-3"), key.WithHelp("1-3", "jump to path")),
-		key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reroll paths")),
-		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "confirm path")),
-		key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "cancel")),
-	}
-	helpComp := ui.NewHelpComponentSized(m.Theme, helpKeys, maxHelpWidth)
-
 	centerStyle := lipgloss.NewStyle().Width(contentWidth).Align(lipgloss.Center)
 
 	var sb strings.Builder
@@ -374,7 +382,7 @@ func (m Model) View() string {
 	}
 
 	sb.WriteString(centerStyle.Render(grid) + "\n\n")
-	sb.WriteString(centerStyle.Render(helpComp.View()))
+	sb.WriteString(centerStyle.Render(m.Help.WithTheme(m.Theme).Hint()))
 
 	content := sb.String()
 

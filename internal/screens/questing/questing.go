@@ -19,6 +19,7 @@ import (
 	"github.com/pomquest/internal/sacred_texts"
 	"github.com/pomquest/internal/ui"
 	"github.com/pomquest/internal/ui/dice_animation"
+	"github.com/pomquest/internal/ui/help"
 )
 
 var AnimDuration = 500 * time.Millisecond
@@ -45,6 +46,7 @@ type Model struct {
 	Quitted            bool
 	Width              int
 	Height             int
+	Help               help.Model
 	CharDelay          int
 	DungeonState       string
 	TurnPhase          string
@@ -308,6 +310,11 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var handled bool
+	if m.Help, handled = m.Help.Update(msg); handled {
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case tea.MouseMsg:
 		mouseEvt := mouse.ParseEvent(msg)
@@ -962,7 +969,22 @@ func (m *Model) saveCurrentState() {
 	}
 }
 
+// HelpKeys lists every keybinding while questing, shown in the "?" popup.
+func (m Model) HelpKeys() []key.Binding {
+	return []key.Binding{
+		help.Bind("space", "attack / step (skips animation)"),
+		help.Bind("k/↑", "scroll log up"),
+		help.Bind("j/↓", "scroll log down"),
+		help.Bind("p/esc", "pause / resume (esc exits log scroll)"),
+		help.Bind("q", "save & return to the hearth"),
+	}
+}
+
 func (m Model) View() string {
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+}
+
+func (m Model) view() string {
 	if m.Quitted {
 		return ""
 	}
@@ -982,16 +1004,8 @@ func (m Model) View() string {
 	suppliesComp := NewSuppliesComponent(m.Theme, m.Supplies, containerWidth, m.Responsive)
 	progressComp := NewTimerComponent(m.Theme, m.ProgressData, containerWidth, m.Responsive)
 
-	helpKeys := []key.Binding{
-		key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "attack/step")),
-		key.NewBinding(key.WithKeys("j/k"), key.WithHelp("j/k", "scroll log")),
-		key.NewBinding(key.WithKeys("p/esc"), key.WithHelp("p", "pause")),
-		key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
-	}
-	helpComp := NewHelpComponent(m.Theme, helpKeys)
-
 	questSummary := progressComp.View()
-	if helpView := helpComp.View(); helpView != "" {
+	if helpView := m.Help.WithTheme(m.Theme).Hint(); helpView != "" {
 		questSummary = questSummary + "\n" + helpView
 	}
 

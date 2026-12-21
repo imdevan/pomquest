@@ -13,6 +13,7 @@ import (
 	"github.com/pomquest/internal/adapters/icon"
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/ui"
+	"github.com/pomquest/internal/ui/help"
 )
 
 // HoardData holds overall statistics for the Dragon Hoard.
@@ -35,6 +36,7 @@ type Model struct {
 	Data       HoardData
 	Width      int
 	Height     int
+	Help       help.Model
 	Quitted    bool
 }
 
@@ -73,6 +75,11 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var handled bool
+	if m.Help, handled = m.Help.Update(msg); handled {
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.Width = msg.Width
@@ -91,7 +98,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// HelpKeys lists every keybinding on the hoard screen, shown in the "?" popup.
+func (m Model) HelpKeys() []key.Binding {
+	return []key.Binding{
+		help.Bind("q/esc/b", "back to the hearth"),
+		help.Bind("enter/space", "back to the hearth"),
+	}
+}
+
 func (m Model) View() string {
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+}
+
+func (m Model) view() string {
 	if m.Quitted {
 		return ""
 	}
@@ -223,14 +242,10 @@ func (m Model) View() string {
 		Render(cardView)
 
 	// 3. Help component Container
-	helpKeys := []key.Binding{
-		key.NewBinding(key.WithKeys("q", "esc", "b"), key.WithHelp("q/esc", "back to menu")),
-	}
-	helpComp := ui.NewHelpComponent(m.Theme, helpKeys)
 	helpContainer := lipgloss.NewStyle().
 		Width(w).
 		Align(lipgloss.Center).
-		Render(helpComp.View())
+		Render(m.Help.WithTheme(m.Theme).Hint())
 
 	var sb strings.Builder
 	sb.WriteString(asciiContainer)

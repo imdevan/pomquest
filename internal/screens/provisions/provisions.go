@@ -2,6 +2,7 @@ package provisions
 
 import (
 	"fmt"
+	"github.com/charmbracelet/bubbles/key"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/sacred_texts"
 	"github.com/pomquest/internal/ui"
+	"github.com/pomquest/internal/ui/help"
 )
 
 // Model represents the provisions screen (Soand Sow's General Store).
@@ -35,6 +37,7 @@ type Model struct {
 	Quitted   bool
 	Width     int
 	Height    int
+	Help      help.Model
 }
 
 // NewModel initializes the provisions store screen with active party data from default DB path.
@@ -76,6 +79,11 @@ func (m Model) Init() tea.Cmd {
 
 // Update handles user key input and window resize events.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var handled bool
+	if m.Help, handled = m.Help.Update(msg); handled {
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.Width = msg.Width
@@ -232,7 +240,28 @@ func (m *Model) executePurchase() bool {
 }
 
 // View renders the Provisions General Store UI screen.
+// HelpKeys lists every keybinding in the store, shown in the "?" popup.
+func (m Model) HelpKeys() []key.Binding {
+	purchase := "purchase (on 🛒 row)"
+	if m.QuestFlow {
+		purchase = "purchase & set out (on 🛒 row)"
+	}
+	return []key.Binding{
+		help.Bind("↑/↓ k/j", "select row"),
+		help.Bind("+ → l d", "quantity +1"),
+		help.Bind("- ← h a", "quantity -1"),
+		help.Bind("0-9", "set quantity (item row)"),
+		help.Bind("enter/space", "quantity +1 (item row)"),
+		help.Bind("enter/space", purchase),
+		help.Bind("q/esc/b", "back to the hearth"),
+	}
+}
+
 func (m Model) View() string {
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+}
+
+func (m Model) view() string {
 	if m.Quitted {
 		return ""
 	}
@@ -346,15 +375,7 @@ func (m Model) View() string {
 		sb.WriteString(noticeStyle.Render(m.StatusNotice) + "\n")
 	}
 
-	helpStyle := lipgloss.NewStyle().
-		MarginTop(1).
-		MarginBottom(1).
-		Foreground(m.Theme.Muted)
-	helpText := "[↑/↓/j/k] Select Row  [+/->/Enter] Qty+  [-/<-] Qty-  [q/esc/b] Back to Hearth"
-	if m.QuestFlow {
-		helpText = "[↑/↓/j/k] Select Row  [+/->/Enter] Qty+  [-/<-] Qty-  [Enter on 🛒] Set Out  [q/esc/b] Back to Hearth"
-	}
-	sb.WriteString(helpStyle.Render(helpText) + "\n\n")
+	sb.WriteString(lipgloss.NewStyle().MarginBottom(1).Render(m.Help.WithTheme(m.Theme).Hint()) + "\n\n")
 
 	// 24.4: Render shared party card component under store
 	curSize := m.Party.CurrentPartySize

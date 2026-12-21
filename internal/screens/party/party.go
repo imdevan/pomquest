@@ -14,6 +14,7 @@ import (
 	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/ui"
+	"github.com/pomquest/internal/ui/help"
 )
 
 // Model represents the dedicated Party Screen UI.
@@ -35,6 +36,7 @@ type Model struct {
 	Quitted   bool
 	Width     int
 	Height    int
+	Help      help.Model
 }
 
 // NewModel initializes the party screen model with default party roster data.
@@ -202,6 +204,11 @@ func navToRerollCmd(targetIndex int) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var handled bool
+	if m.Help, handled = m.Help.Update(msg); handled {
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case navToRerollMsg:
 		m.PressedHeroIndex = -1
@@ -307,7 +314,41 @@ func (m Model) handleQuestFlowKey(k string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// HelpKeys lists every keybinding available in the current party state,
+// shown in the "?" popup.
+func (m Model) HelpKeys() []key.Binding {
+	var keys []key.Binding
+	if len(m.Heroes) > 1 {
+		keys = append(keys,
+			help.Bind("←/→ h/l", "select hero"),
+			help.Bind(fmt.Sprintf("1-%d", min(len(m.Heroes), 4)), "jump to hero"),
+		)
+	}
+	if m.QuestFlow {
+		enterDesc := "continue to provisions"
+		if m.activeNeedsRecruit() {
+			enterDesc = "recruit hero"
+		}
+		keys = append(keys,
+			help.Bind("r", "reroll selected hero"),
+			help.Bind("enter/space", enterDesc),
+		)
+	} else if m.activeNeedsRecruit() {
+		label := "reroll fallen hero"
+		if m.Heroes[m.ActiveIndex].IsEmptySlot {
+			label = "recruit hero"
+		}
+		keys = append(keys, help.Bind("r/enter/space", label))
+	}
+	keys = append(keys, help.Bind("q/esc", "back to the hearth"))
+	return keys
+}
+
 func (m Model) View() string {
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+}
+
+func (m Model) view() string {
 	if m.Quitted {
 		return ""
 	}
@@ -371,28 +412,6 @@ func (m Model) View() string {
 
 	grid := lipgloss.JoinHorizontal(lipgloss.Top, spacerCards...)
 
-	// Keep the help line short: only the keys needed to move through the
-	// screen. 1-4 (jump hero) still works but is not advertised.
-	var helpKeys []key.Binding
-	if len(m.Heroes) > 1 {
-		helpKeys = append(helpKeys, key.NewBinding(key.WithKeys("←/→", "h/l"), key.WithHelp("←/→", "select")))
-	}
-	if m.QuestFlow {
-		helpKeys = append(helpKeys,
-			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reroll")),
-			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "continue")),
-		)
-	} else if m.activeNeedsRecruit() {
-		label := "reroll"
-		if m.Heroes[m.ActiveIndex].IsEmptySlot {
-			label = "recruit"
-		}
-		helpKeys = append(helpKeys, key.NewBinding(key.WithKeys("r/enter"), key.WithHelp("r", label)))
-	}
-	helpKeys = append(helpKeys, key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "back")))
-
-	helpComp := ui.NewHelpComponent(m.Theme, helpKeys)
-
 	// Center each row within the block so the hero cards sit centered on
 	// screen even when the header or help line is wider than the card grid.
 	content := lipgloss.JoinVertical(lipgloss.Center,
@@ -400,7 +419,7 @@ func (m Model) View() string {
 		"",
 		grid,
 		"",
-		strings.TrimRight(helpComp.View(), "\n"),
+		strings.TrimRight(m.Help.WithTheme(m.Theme).Hint(), "\n"),
 	)
 
 	if m.Width > 0 && m.Height > 0 {

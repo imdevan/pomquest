@@ -183,7 +183,7 @@ Items marked `*` are updated by `just sync`.
     │   ├── theme.go            # Color/style definitions
     │   ├── confirmation.go     # Yes/no prompt
     │   ├── textarea.go         # Multi-line text input
-    │   ├── help.go             # Help bar
+    │   ├── help/               # "?" keybinding help popup (shared by all screens)
     │   ├── container.go        # Layout helpers
     │   ├── exit_message.go     # Post-exit message rendering
     │   └── responsive.go       # Terminal size utilities

@@ -12,6 +12,7 @@ import (
 	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/ui"
+	"github.com/pomquest/internal/ui/help"
 )
 
 // Choice represents an item selected on the dashboard menu.
@@ -44,6 +45,7 @@ type Model struct {
 	StatusNotice     string
 	Width            int
 	Height           int
+	Help             help.Model
 }
 
 func defaultChoices(isQuesting bool) []string {
@@ -139,6 +141,11 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var handled bool
+	if m.Help, handled = m.Help.Update(msg); handled {
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.Width = msg.Width
@@ -224,7 +231,21 @@ func (m Model) handleChoiceSelection(choice Choice) (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
+// HelpKeys lists every keybinding on the dashboard, shown in the "?" popup.
+func (m Model) HelpKeys() []key.Binding {
+	return []key.Binding{
+		help.Bind("↑/↓ k/j", "navigate"),
+		help.Bind("enter/space", "select"),
+		help.Bind("1-4", "quick select"),
+		help.Bind("q/esc", "quit"),
+	}
+}
+
 func (m Model) View() string {
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+}
+
+func (m Model) view() string {
 	if m.Quitted {
 		return ""
 	}
@@ -233,14 +254,7 @@ func (m Model) View() string {
 	headerComp := NewHeaderComponent(m.Theme)
 	statusComp := NewStatusComponent(m.Theme, "Sacred Mirror / Dark Hearth", 0)
 
-	helpKeys := []key.Binding{
-		key.NewBinding(key.WithKeys("up/down", "j/k"), key.WithHelp("↑/↓", "navigate")),
-		key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "select")),
-		key.NewBinding(key.WithKeys("1-4"), key.WithHelp("1-4", "quick select")),
-		key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
-	}
-
-	helpComp := NewHelpComponent(m.Theme, helpKeys)
+	helpHint := m.Help.WithTheme(m.Theme).Hint()
 
 	partyInfoText := fmt.Sprintf("👥 Party: %d/%d Members   💰 Coins: %s", m.CurrentPartySize, m.MaxPartySize, app.FormatCoins(m.PartyCoins))
 
@@ -249,7 +263,7 @@ func (m Model) View() string {
 		headerComp.View(),
 		statusComp.View(),
 		partyInfoText,
-		helpComp.View(),
+		helpHint,
 	}
 	if m.StatusNotice != "" {
 		otherTexts = append(otherTexts, m.StatusNotice)
@@ -289,7 +303,7 @@ func (m Model) View() string {
 		sb.WriteString("\n" + lipgloss.NewStyle().Foreground(m.Theme.TextHighlight).Render(m.StatusNotice) + "\n")
 	}
 
-	sb.WriteString(helpComp.View())
+	sb.WriteString(helpHint)
 
 	contentStyle := lipgloss.NewStyle().Align(lipgloss.Left)
 	content := contentStyle.Render(sb.String())

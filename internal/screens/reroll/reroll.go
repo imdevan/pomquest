@@ -16,6 +16,7 @@ import (
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/sacred_texts"
 	"github.com/pomquest/internal/ui"
+	"github.com/pomquest/internal/ui/help"
 )
 
 // Model represents the reroll screen state and interactions.
@@ -35,6 +36,7 @@ type Model struct {
 	Quitted          bool
 	Width            int
 	Height           int
+	Help             help.Model
 	rng              *rand.Rand
 }
 
@@ -132,6 +134,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseMsg:
+		if m.Help.Visible {
+			return m, nil
+		}
 		evt := mouse.ParseEvent(msg)
 		if m.EnteringName {
 			if evt.Type == mouse.EventRelease {
@@ -191,6 +196,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.NameInput += msg.String()
 				}
 			}
+			return m, nil
+		}
+
+		var handled bool
+		if m.Help, handled = m.Help.Update(msg); handled {
 			return m, nil
 		}
 
@@ -268,7 +278,23 @@ func (m *Model) selectCard(index int) {
 	m.EnteringName = true
 }
 
+// HelpKeys lists every keybinding while choosing a class, shown in the "?"
+// popup. The name prompt shows its own inline keys since it captures "?".
+func (m Model) HelpKeys() []key.Binding {
+	return []key.Binding{
+		help.Bind("←/→ h/l", "select class"),
+		help.Bind("1-4", "jump to class"),
+		help.Bind("r", fmt.Sprintf("reroll choices (%d/2 left)", m.RerollsLeft)),
+		help.Bind("enter/space", "choose class"),
+		help.Bind("q/esc", "cancel"),
+	}
+}
+
 func (m Model) View() string {
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+}
+
+func (m Model) view() string {
 	if m.Quitted {
 		return ""
 	}
@@ -353,14 +379,7 @@ func (m Model) View() string {
 
 		sb.WriteString(boxStyle.Render(promptContent) + "\n\n")
 	} else {
-		helpKeys := []key.Binding{
-			key.NewBinding(key.WithKeys("←/→", "h/l"), key.WithHelp("←/→", "select class")),
-			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", fmt.Sprintf("reroll choices (%d/2)", m.RerollsLeft))),
-			key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "choose class")),
-			key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "cancel")),
-		}
-		helpComp := ui.NewHelpComponent(m.Theme, helpKeys)
-		sb.WriteString(helpComp.View())
+		sb.WriteString(m.Help.WithTheme(m.Theme).Hint())
 	}
 
 	contentStyle := lipgloss.NewStyle().Align(lipgloss.Left)
