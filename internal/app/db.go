@@ -269,6 +269,11 @@ func initDBUncached(dbPath string) (*gorm.DB, error) {
 		return nil, fmt.Errorf("failed to seed initial database records: %w", err)
 	}
 
+	// The WAL file keeps its largest size until truncated, so a crash or one
+	// long session leaves it large for good. Fold it into the database now,
+	// after the migrations and seeding above have written to it.
+	db.Exec("PRAGMA wal_checkpoint(TRUNCATE);")
+
 	return db, nil
 }
 

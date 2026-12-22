@@ -106,6 +106,8 @@ func runInteractive(cmd *cobra.Command, opts *rootOptions, args []string) error 
 		return err
 	}
 	defer func() { _ = lock.Release() }()
+	// Closing the last connection checkpoints the WAL and removes it.
+	defer app.CloseAllDBs()
 
 	mouse.InitManager()
 	model := newAppModel(cfg)
