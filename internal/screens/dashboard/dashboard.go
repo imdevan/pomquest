@@ -309,7 +309,7 @@ func (m Model) view() string {
 	content := contentStyle.Render(sb.String())
 
 	if m.Width > 0 && m.Height > 0 {
-		return lipgloss.Place(m.Width, m.Height, lipgloss.Center, lipgloss.Center, content)
+		return ui.Place(m.Width, m.Height, lipgloss.Center, lipgloss.Center, content)
 	}
 
 	return content

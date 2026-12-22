@@ -25,9 +25,11 @@ type Event struct {
 	Button tea.MouseButton
 }
 
-// EnableMouseCmd returns a tea.Cmd to enable all mouse motion events (including hover) in Bubble Tea.
+// EnableMouseCmd enables clicks, wheel and drag events. Hover (all-motion)
+// tracking is deliberately off: nothing uses it, and every pointer move would
+// otherwise trigger a full re-render.
 func EnableMouseCmd() tea.Cmd {
-	return tea.EnableMouseAllMotion
+	return tea.EnableMouseCellMotion
 }
 
 // InitManager initializes the global zone manager.

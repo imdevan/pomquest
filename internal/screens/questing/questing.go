@@ -1105,7 +1105,7 @@ func (m Model) view() string {
 
 	contentWithBottomMargin := content + "\n"
 	if m.Width > 0 && m.Height > 0 {
-		return lipgloss.Place(m.Width, m.Height, lipgloss.Center, lipgloss.Bottom, contentWithBottomMargin)
+		return ui.Place(m.Width, m.Height, lipgloss.Center, lipgloss.Bottom, contentWithBottomMargin)
 	}
 
 	return "\n" + contentWithBottomMargin

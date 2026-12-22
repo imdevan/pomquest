@@ -108,7 +108,7 @@ func runInteractive(cmd *cobra.Command, opts *rootOptions, args []string) error 
 
 	mouse.InitManager()
 	model := newAppModel(cfg)
-	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseAllMotion(), tea.WithoutSignalHandler())
+	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithoutSignalHandler())
 	finalModel, err := p.Run()
 	if err != nil {
 		return fmt.Errorf("failed to run application: %w", err)
