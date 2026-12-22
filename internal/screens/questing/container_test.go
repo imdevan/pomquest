@@ -78,7 +78,6 @@ func TestQuestContainerComponent_FourSectionsSpacing(t *testing.T) {
 	}
 }
 
-
 // The container pads with ui.PadRightToWidth instead of a lipgloss Width
 // style; real questing sections must render exactly as the lipgloss style did.
 func TestQuestContainerComponent_MatchesLipglossWidthStyle(t *testing.T) {

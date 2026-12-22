@@ -84,6 +84,9 @@ type Model struct {
 	tmux            *tmux.Adapter
 	tmuxProgressBar bool
 	tmuxInverted    bool
+	// heroCards caches the hero cards render. A pointer, so the copies of the
+	// model made by each Update share it.
+	heroCards *heroCardsCache
 }
 
 // NewModel initializes the questing screen using default DB path.
@@ -283,6 +286,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		rng:           rng,
 		PauseMenu:     pause.New(theme),
 		savedLogs:     savedLogs,
+		heroCards:     &heroCardsCache{},
 	}
 
 	if cfg.UpdateTmuxWindow {
@@ -1098,7 +1102,7 @@ func (m Model) view() string {
 	qContainer := NewQuestContainerComponent(m.Theme, containerWidth, m.Responsive)
 	content := qContainer.Render(
 		logComp.View(),
-		heroCardsComp.View(),
+		m.heroCards.View(heroCardsComp),
 		suppliesComp.View(),
 		questSummary,
 	)

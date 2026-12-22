@@ -2,6 +2,7 @@ package questing
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -155,4 +156,40 @@ func (c HeroCardsComponent) View() string {
 		return lipgloss.NewStyle().Width(c.width).Align(lipgloss.Center).Render(content)
 	}
 	return content
+}
+
+// heroCardsCache remembers the last hero cards render. The cards are drawn on
+// every frame, including each typewriter tick, but only change when a hero's
+// stats or animation, the theme, or the width changes. The output depends on
+// nothing else, so an equal input can reuse the previous string.
+type heroCardsCache struct {
+	valid   bool
+	theme   ui.Theme
+	width   int
+	rmWidth int
+	heroes  []ui.HeroCardData
+	view    string
+}
+
+// View renders c, or returns the previous render when its inputs are unchanged.
+// A nil cache renders without caching.
+func (hc *heroCardsCache) View(c HeroCardsComponent) string {
+	if hc == nil {
+		return c.View()
+	}
+	rmWidth := -1
+	if c.responsive != nil {
+		rmWidth = c.responsive.Width()
+	}
+	if hc.valid && hc.theme == c.theme && hc.width == c.width && hc.rmWidth == rmWidth && slices.Equal(hc.heroes, c.heroes) {
+		return hc.view
+	}
+	hc.view = c.View()
+	hc.theme = c.theme
+	hc.width = c.width
+	hc.rmWidth = rmWidth
+	// Copy: the model updates its hero slice in place.
+	hc.heroes = append(hc.heroes[:0], c.heroes...)
+	hc.valid = true
+	return hc.view
 }
