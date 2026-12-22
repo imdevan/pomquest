@@ -329,9 +329,7 @@ func (m Model) Init() tea.Cmd {
 		m.tmuxCmd(),
 	}
 	if m.isTyping && m.CharDelay > 0 {
-		cmds = append(cmds, tea.Tick(time.Duration(m.CharDelay)*time.Millisecond, func(t time.Time) tea.Msg {
-			return charTickMsg{}
-		}))
+		cmds = append(cmds, m.charTickCmd())
 	}
 	return tea.Batch(cmds...)
 }
@@ -404,9 +402,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.activeDiceAnimator = nil
 				if m.isTyping {
-					return m, tea.Tick(time.Duration(m.CharDelay)*time.Millisecond, func(t time.Time) tea.Msg {
-						return charTickMsg{}
-					})
+					return m, m.charTickCmd()
 				}
 				return m, nil
 			}
@@ -419,16 +415,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case charTickMsg:
 		if m.isTyping && m.CharDelay > 0 {
 			if m.LogScrollOffset > 0 {
-				return m, tea.Tick(time.Duration(m.CharDelay)*time.Millisecond, func(t time.Time) tea.Msg {
-					return charTickMsg{}
-				})
+				return m, m.charTickCmd()
 			}
 			runes := []rune(m.activeAction)
-			step := 1
+			step := m.charsPerTick()
 			if len(m.pendingActions) > 3 {
-				step = 4
+				step *= 4
 			} else if len(m.pendingActions) > 1 {
-				step = 2
+				step *= 2
 			}
 			if m.Unfocused {
 				step = len(runes)
@@ -443,17 +437,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			if m.activeCharIdx+step <= len(runes) {
 				m.activeCharIdx += step
-				return m, tea.Tick(time.Duration(m.CharDelay)*time.Millisecond, func(t time.Time) tea.Msg {
-					return charTickMsg{}
-				})
+				return m, m.charTickCmd()
 			}
 			m.activeCharIdx = len(runes)
 
 			// Pause printing next line while dice are actively rolling
 			if m.activeDiceAnimator != nil && !m.activeDiceAnimator.IsFinished() {
-				return m, tea.Tick(time.Duration(m.CharDelay)*time.Millisecond, func(t time.Time) tea.Msg {
-					return charTickMsg{}
-				})
+				return m, m.charTickCmd()
 			}
 
 			if len(m.pendingActions) > 0 {
@@ -474,9 +464,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.clearAllHeroAnimations()
 					m.triggerAnimationFromLog(nextMsg)
 				}
-				return m, tea.Tick(time.Duration(m.CharDelay)*time.Millisecond, func(t time.Time) tea.Msg {
-					return charTickMsg{}
-				})
+				return m, m.charTickCmd()
 			}
 
 			m.isTyping = false
@@ -791,12 +779,34 @@ func (m *Model) exitScrollMode() tea.Cmd {
 				m.clearAllHeroAnimations()
 				m.triggerAnimationFromLog(nextMsg)
 			}
-			return tea.Tick(time.Duration(m.CharDelay)*time.Millisecond, func(t time.Time) tea.Msg {
-				return charTickMsg{}
-			})
+			return m.charTickCmd()
 		}
 	}
 	return nil
+}
+
+// typingFrame is the shortest time between typewriter redraws. Each redraw
+// re-renders the whole screen, so a short CharDelay types several characters
+// per tick instead of redrawing once per character.
+const typingFrame = 50 * time.Millisecond
+
+// charsPerTick is how many characters the typewriter adds on each tick:
+// enough that ticks are at least typingFrame apart.
+func (m Model) charsPerTick() int {
+	d := time.Duration(m.CharDelay) * time.Millisecond
+	if d <= 0 {
+		return 1
+	}
+	return max(1, int((typingFrame+d-1)/d))
+}
+
+// charTickCmd schedules the next typewriter tick. Ticks are CharDelay per
+// character apart, so the typing speed matches CharDelay.
+func (m Model) charTickCmd() tea.Cmd {
+	interval := time.Duration(m.CharDelay*m.charsPerTick()) * time.Millisecond
+	return tea.Tick(interval, func(time.Time) tea.Msg {
+		return charTickMsg{}
+	})
 }
 
 func (m *Model) appendActionLog(msg string) tea.Cmd {
@@ -823,9 +833,7 @@ func (m *Model) appendActionLog(msg string) tea.Cmd {
 		m.activeAction = msg
 		m.activeCharIdx = 1
 		m.isTyping = true
-		return tea.Tick(time.Duration(m.CharDelay)*time.Millisecond, func(t time.Time) tea.Msg {
-			return charTickMsg{}
-		})
+		return m.charTickCmd()
 	}
 
 	m.pendingActions = append(m.pendingActions, msg)

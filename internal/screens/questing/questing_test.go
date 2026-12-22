@@ -208,8 +208,8 @@ func TestCharacterDelay_TypingAnimation(t *testing.T) {
 	if cmd == nil {
 		t.Errorf("expected non-nil cmd for next char tick")
 	}
-	if model.activeCharIdx != initialActiveLen+1 {
-		t.Errorf("expected activeCharIdx to increment to %d, got %d", initialActiveLen+1, model.activeCharIdx)
+	if want := initialActiveLen + model.charsPerTick(); model.activeCharIdx != want {
+		t.Errorf("expected activeCharIdx to increment to %d, got %d", want, model.activeCharIdx)
 	}
 
 	// Press space to fast forward typing
