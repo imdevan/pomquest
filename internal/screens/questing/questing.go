@@ -34,6 +34,9 @@ type (
 	}
 )
 
+// maxLogLines caps how many log lines are kept in memory and in the DB.
+const maxLogLines = 50
+
 // Model represents the active questing UI screen.
 type Model struct {
 	Theme              ui.Theme
@@ -73,9 +76,14 @@ type Model struct {
 	TurnCycleState     dungeon.TurnCycleState
 	activeDiceAnimator *dice_animation.LineAnimator
 	LogScrollOffset    int
-	tmux               *tmux.Adapter
-	tmuxProgressBar    bool
-	tmuxInverted       bool
+	// savedLogs are the log rows as last written to the DB; logsDropped counts
+	// lines trimmed off the front of LogMessages since then. Together they let
+	// a save write only the lines that changed.
+	savedLogs       []app.GameLog
+	logsDropped     int
+	tmux            *tmux.Adapter
+	tmuxProgressBar bool
+	tmuxInverted    bool
 }
 
 // NewModel initializes the questing screen using default DB path.
@@ -240,7 +248,11 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		Width:       72,
 	}
 
-	logs, _ := app.LoadGameLogsFromPath(dbPath, gameState.ID)
+	savedLogs, _ := app.LoadGameLogRowsFromPath(dbPath, gameState.ID)
+	logs := make([]string, len(savedLogs))
+	for i, row := range savedLogs {
+		logs[i] = row.Message
+	}
 	if len(logs) == 0 {
 		logs = []string{
 			fmt.Sprintf("🏰 The Party enters %s...", destination),
@@ -270,6 +282,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		partyHeroes:   partyHeroes,
 		rng:           rng,
 		PauseMenu:     pause.New(theme),
+		savedLogs:     savedLogs,
 	}
 
 	if cfg.UpdateTmuxWindow {
@@ -821,6 +834,11 @@ func (m Model) displayLogMessages() []string {
 
 func (m *Model) advanceDungeonCycle() tea.Cmd {
 	var cmds []tea.Cmd
+	// A defeated party has nothing left to do: the state was saved when the
+	// party fell, so skip the rebuild and DB rewrite on every later turn.
+	if m.DungeonState == "Defeat" {
+		return nil
+	}
 	if m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
 		if m.DungeonState != "Completed" {
 			m.DungeonState = "Completed"
@@ -945,14 +963,13 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 		m.DungeonState = "Entering"
 		m.TurnPhase = "hero"
 		m.saveCurrentState()
-
-	case "Defeat":
-		m.saveCurrentState()
 	}
 
 	// Keep log size bounded
-	if len(m.LogMessages) > 50 {
-		m.LogMessages = m.LogMessages[len(m.LogMessages)-50:]
+	if len(m.LogMessages) > maxLogLines {
+		trim := len(m.LogMessages) - maxLogLines
+		m.LogMessages = m.LogMessages[trim:]
+		m.logsDropped += trim
 	}
 
 	// Refresh UI cards
@@ -970,6 +987,10 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 	}
 	m.Supplies.CurrentHP = totalCurrentHP
 	m.Supplies.MaxHP = totalMaxHP
+	if m.DungeonState == "Defeat" {
+		// Party just fell this turn; persist once.
+		m.saveCurrentState()
+	}
 	return tea.Batch(cmds...)
 }
 
@@ -1016,7 +1037,11 @@ func (m *Model) saveCurrentState() {
 	}
 
 	if m.GameStateID != 0 {
-		_ = app.SaveGameLogs(db, m.GameStateID, m.LogMessages)
+		rows, err := app.SyncGameLogs(db, m.GameStateID, m.savedLogs, m.logsDropped, m.LogMessages)
+		if err == nil {
+			m.savedLogs = rows
+			m.logsDropped = 0
+		}
 	}
 }
 

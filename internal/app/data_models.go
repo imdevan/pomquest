@@ -177,8 +177,11 @@ type Player struct {
 }
 
 // GameLog tracks event history for UI scroll and persistence.
+// It has no DeletedAt on purpose: log lines are hard deleted, never soft deleted,
+// because saves trim old lines constantly and soft-deleted rows would pile up.
 type GameLog struct {
-	gorm.Model
+	ID          uint `gorm:"primarykey"`
+	CreatedAt   time.Time
 	GameStateID uint      `gorm:"index"`
 	Message     string    `gorm:"type:text;not null"`
 	Category    string    `gorm:"size:32;default:'general'"` // combat, item, quest, pomodoro

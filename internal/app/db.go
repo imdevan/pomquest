@@ -22,7 +22,7 @@ func DefaultDBPath() string {
 
 // AutoMigrateDB runs GORM AutoMigrate for all domain data models.
 func AutoMigrateDB(db *gorm.DB) error {
-	return db.AutoMigrate(
+	if err := db.AutoMigrate(
 		&Hero{},
 		&ClassDef{},
 		&Monster{},
@@ -35,7 +35,37 @@ func AutoMigrateDB(db *gorm.DB) error {
 		&GameState{},
 		&Player{},
 		&GameLog{},
-	)
+	); err != nil {
+		return err
+	}
+	return purgeSoftDeletedGameLogs(db)
+}
+
+// purgeSoftDeletedGameLogs is a one-time cleanup for databases made while
+// GameLog embedded gorm.Model. Every save soft deleted the whole log and
+// re-inserted it, so those rows piled up. It removes them for good, drops the
+// unused deleted_at/updated_at columns and compacts the file. It does nothing
+// once deleted_at is gone.
+func purgeSoftDeletedGameLogs(db *gorm.DB) error {
+	if !db.Migrator().HasColumn(&GameLog{}, "deleted_at") {
+		return nil
+	}
+	steps := []string{
+		"DELETE FROM game_logs WHERE deleted_at IS NOT NULL",
+		"DROP INDEX IF EXISTS idx_game_logs_deleted_at",
+		"ALTER TABLE game_logs DROP COLUMN deleted_at",
+	}
+	if db.Migrator().HasColumn(&GameLog{}, "updated_at") {
+		steps = append(steps, "ALTER TABLE game_logs DROP COLUMN updated_at")
+	}
+	for _, sql := range steps {
+		if err := db.Exec(sql).Error; err != nil {
+			return fmt.Errorf("purge soft-deleted game logs: %w", err)
+		}
+	}
+	// Compact the file; a failure here only leaves free pages behind.
+	_ = db.Exec("VACUUM").Error
+	return nil
 }
 
 // EnsureInitialData ensures basic initial models exist in DB (first open / post-reset seeding).
@@ -578,14 +608,76 @@ func SaveGameLogs(db *gorm.DB, gameStateID uint, messages []string) error {
 		}
 		gLogs := make([]GameLog, len(messages))
 		for i, msg := range messages {
-			gLogs[i] = GameLog{
-				GameStateID: gameStateID,
-				Message:     msg,
-				Category:    "dungeon",
-			}
+			gLogs[i] = newGameLog(gameStateID, msg)
 		}
 		return tx.Create(&gLogs).Error
 	})
+}
+
+func newGameLog(gameStateID uint, msg string) GameLog {
+	return GameLog{GameStateID: gameStateID, Message: msg, Category: "dungeon"}
+}
+
+// SyncGameLogs writes only what changed in a log since the last sync.
+//
+// saved is the result of the previous sync (or LoadGameLogRows), oldest first.
+// dropped is how many lines were trimmed off the front of the log since then,
+// so messages[i] is the line saved as saved[dropped+i]. Lines past the end of
+// saved are inserted, lines whose text changed are updated, and saved rows no
+// longer in messages are hard deleted.
+//
+// It returns the rows now stored, one per message. On error nothing is written
+// and saved stays valid for the next try.
+func SyncGameLogs(db *gorm.DB, gameStateID uint, saved []GameLog, dropped int, messages []string) ([]GameLog, error) {
+	if gameStateID == 0 {
+		return saved, nil
+	}
+	dropped = max(dropped, 0)
+
+	rows := make([]GameLog, len(messages))
+	var stale []uint
+	var fresh []GameLog
+	var freshIdx []int
+	for j, row := range saved {
+		if i := j - dropped; i < 0 || i >= len(messages) {
+			stale = append(stale, row.ID)
+		}
+	}
+
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if len(stale) > 0 {
+			if err := tx.Where("id IN ?", stale).Delete(&GameLog{}).Error; err != nil {
+				return err
+			}
+		}
+		for i, msg := range messages {
+			j := dropped + i
+			if j >= len(saved) {
+				fresh = append(fresh, newGameLog(gameStateID, msg))
+				freshIdx = append(freshIdx, i)
+				continue
+			}
+			row := saved[j]
+			if row.Message != msg {
+				if err := tx.Model(&GameLog{}).Where("id = ?", row.ID).Update("message", msg).Error; err != nil {
+					return err
+				}
+				row.Message = msg
+			}
+			rows[i] = row
+		}
+		if len(fresh) == 0 {
+			return nil
+		}
+		return tx.Create(&fresh).Error
+	})
+	if err != nil {
+		return saved, err
+	}
+	for k, i := range freshIdx {
+		rows[i] = fresh[k]
+	}
+	return rows, nil
 }
 
 // SaveGameLogsToPath opens DB at dbPath and saves log messages.
@@ -600,13 +692,34 @@ func SaveGameLogsToPath(dbPath string, gameStateID uint, messages []string) erro
 	return SaveGameLogs(db, gameStateID, messages)
 }
 
-// LoadGameLogs loads all saved log messages for a given gameStateID.
-func LoadGameLogs(db *gorm.DB, gameStateID uint) ([]string, error) {
+// LoadGameLogRows loads all saved log rows for a given gameStateID, oldest first.
+func LoadGameLogRows(db *gorm.DB, gameStateID uint) ([]GameLog, error) {
 	if gameStateID == 0 {
 		return nil, nil
 	}
 	var logs []GameLog
 	if err := db.Where("game_state_id = ?", gameStateID).Order("id asc").Find(&logs).Error; err != nil {
+		return nil, err
+	}
+	return logs, nil
+}
+
+// LoadGameLogRowsFromPath opens DB at dbPath and loads log rows.
+func LoadGameLogRowsFromPath(dbPath string, gameStateID uint) ([]GameLog, error) {
+	if dbPath == "" {
+		dbPath = DefaultDBPath()
+	}
+	db, err := InitDB(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	return LoadGameLogRows(db, gameStateID)
+}
+
+// LoadGameLogs loads all saved log messages for a given gameStateID.
+func LoadGameLogs(db *gorm.DB, gameStateID uint) ([]string, error) {
+	logs, err := LoadGameLogRows(db, gameStateID)
+	if err != nil {
 		return nil, err
 	}
 	var res []string
