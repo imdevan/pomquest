@@ -241,18 +241,15 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// The pane lost focus, but its window may still be on screen.
 			return m, m.pollWindowFocus(0)
 		}
-		m.setFocused(false)
-		return m, nil
+		return m, m.setFocused(false)
 	case tea.FocusMsg:
 		m.focusGen++
-		m.setFocused(true)
-		return m, nil
+		return m, m.setFocused(true)
 	case windowFocusMsg:
 		if msg.gen != m.focusGen {
 			return m, nil
 		}
-		m.setFocused(msg.focused)
-		return m, m.pollWindowFocus(windowFocusPoll)
+		return m, tea.Batch(m.setFocused(msg.focused), m.pollWindowFocus(windowFocusPoll))
 	}
 
 	next, cmd := m.update(msg)
@@ -266,17 +263,23 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // setFocused freezes the frame on losing focus and drops the frozen frame on
-// regaining it, so the next View draws the current state.
-func (m *appModel) setFocused(focused bool) {
+// regaining it, so the next View draws the current state. On regaining focus
+// it clears the screen: the renderer only redraws lines that changed since its
+// last frame, and after a long freeze the terminal may no longer show that
+// frame (tmux redrawing the pane, emoji width mismatches), which leaves stale
+// lines behind.
+func (m *appModel) setFocused(focused bool) tea.Cmd {
 	if focused == m.focused {
-		return
+		return nil
 	}
 	m.focused = focused
 	m.questing.Unfocused = !focused
 	m.frozenView = ""
 	if !focused {
 		m.frozenView = m.render()
+		return nil
 	}
+	return tea.ClearScreen
 }
 
 // pollWindowFocus checks, after delay, whether the tmux window is focused.

@@ -277,10 +277,13 @@ func TestAppModel_FreezesViewWhileUnfocused(t *testing.T) {
 		t.Fatal("expected view to stay frozen while unfocused")
 	}
 
-	updated, _ = m.Update(tea.FocusMsg{})
+	updated, cmd := m.Update(tea.FocusMsg{})
 	m = updated.(appModel)
 	if !m.focused || m.questing.Unfocused {
 		t.Fatal("expected focus to mark the app focused")
+	}
+	if cmd == nil {
+		t.Fatal("expected focus to clear the screen for a full repaint")
 	}
 	if m.View() != m.render() {
 		t.Fatal("expected focus to render the current state")
