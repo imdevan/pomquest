@@ -87,6 +87,8 @@ type Model struct {
 	// heroCards caches the hero cards render. A pointer, so the copies of the
 	// model made by each Update share it.
 	heroCards *heroCardsCache
+	// supplies caches the supplies card render, shared like heroCards.
+	supplies *suppliesCache
 	// Unfocused is set while the terminal has lost focus. The typewriter and
 	// dice animations then finish at once instead of animating unseen, so
 	// the quest (whose timer waits on typing) keeps its pace.
@@ -291,6 +293,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		PauseMenu:     pause.New(theme),
 		savedLogs:     savedLogs,
 		heroCards:     &heroCardsCache{},
+		supplies:      &suppliesCache{},
 	}
 
 	if cfg.UpdateTmuxWindow {
@@ -1121,7 +1124,7 @@ func (m Model) view() string {
 	content := qContainer.Render(
 		logComp.View(),
 		m.heroCards.View(heroCardsComp),
-		suppliesComp.View(),
+		m.supplies.View(suppliesComp),
 		questSummary,
 	)
 
