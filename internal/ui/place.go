@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // Place positions content in a width x height box, producing the same output
@@ -20,7 +19,7 @@ func Place(width, height int, hPos, vPos lipgloss.Position, content string) stri
 	widths := make([]int, len(lines))
 	contentWidth := 0
 	for i, l := range lines {
-		w := ansi.StringWidth(l)
+		w := lineWidth(l)
 		widths[i] = w
 		if w > contentWidth {
 			contentWidth = w

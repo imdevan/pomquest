@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // PadRightToWidth returns the same output as
@@ -28,7 +27,7 @@ func PadRightToWidth(width int, content string) string {
 	widths := make([]int, len(lines))
 	total := 0
 	for i, l := range lines {
-		w := ansi.StringWidth(l)
+		w := lineWidth(l)
 		if w > width {
 			return lipgloss.NewStyle().Width(width).Align(lipgloss.Left).Render(content)
 		}
