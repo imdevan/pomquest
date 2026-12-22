@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pomquest/internal/adapters/mouse"
+	"github.com/pomquest/internal/adapters/tmux"
 	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/config"
 	"github.com/pomquest/internal/domain"
@@ -108,7 +109,7 @@ func runInteractive(cmd *cobra.Command, opts *rootOptions, args []string) error 
 
 	mouse.InitManager()
 	model := newAppModel(cfg)
-	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithoutSignalHandler())
+	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus(), tea.WithoutSignalHandler())
 	finalModel, err := p.Run()
 	if err != nil {
 		return fmt.Errorf("failed to run application: %w", err)
@@ -152,7 +153,28 @@ type appModel struct {
 	width       int
 	height      int
 	exitMessage string
+	// focused tracks terminal focus. While unfocused the screen is not
+	// re-rendered: View returns frozenView, which the renderer skips as
+	// unchanged.
+	focused    bool
+	frozenView string
+	// windowFocused, set inside tmux, reports whether this tmux window is
+	// shown in a focused terminal. tmux sends focus events per pane, so after
+	// the pane blurs the window is polled until the pane gets focus back.
+	windowFocused func() (bool, error)
+	// focusGen invalidates in-flight window focus polls.
+	focusGen int
 }
+
+// windowFocusMsg carries the result of a tmux window focus poll.
+type windowFocusMsg struct {
+	gen     int
+	focused bool
+}
+
+// windowFocusPoll is how often the tmux window is checked while its pane is
+// unfocused.
+const windowFocusPoll = time.Second
 
 func newAppModel(cfg domain.Config) appModel {
 	return newAppModelWithDB(cfg, app.DefaultDBPath())
@@ -163,7 +185,7 @@ func newAppModelWithDB(cfg domain.Config, dbPath string) appModel {
 	dbModel := dashboard.NewModelWithDBPath(cfg, dbPath)
 	partyModel := party.NewModelFromParty(cfg, activeParty)
 
-	return appModel{
+	m := appModel{
 		cfg:        cfg,
 		dbPath:     dbPath,
 		state:      screenDashboard,
@@ -177,7 +199,12 @@ func newAppModelWithDB(cfg domain.Config, dbPath string) appModel {
 		path:       path.NewModelWithDBPath(cfg, dbPath),
 		width:      80,
 		height:     24,
+		focused:    true,
 	}
+	if t := tmux.New(); t.IsActive() {
+		m.windowFocused = t.WindowFocused
+	}
+	return m
 }
 
 func (m appModel) returnToDashboard() (tea.Model, tea.Cmd) {
@@ -208,6 +235,65 @@ func (m appModel) Init() tea.Cmd {
 
 func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.BlurMsg:
+		m.focusGen++
+		if m.windowFocused != nil {
+			// The pane lost focus, but its window may still be on screen.
+			return m, m.pollWindowFocus(0)
+		}
+		m.setFocused(false)
+		return m, nil
+	case tea.FocusMsg:
+		m.focusGen++
+		m.setFocused(true)
+		return m, nil
+	case windowFocusMsg:
+		if msg.gen != m.focusGen {
+			return m, nil
+		}
+		m.setFocused(msg.focused)
+		return m, m.pollWindowFocus(windowFocusPoll)
+	}
+
+	next, cmd := m.update(msg)
+	if am, ok := next.(appModel); ok && !am.focused {
+		if _, resized := msg.(tea.WindowSizeMsg); resized {
+			am.frozenView = am.render()
+		}
+		return am, cmd
+	}
+	return next, cmd
+}
+
+// setFocused freezes the frame on losing focus and drops the frozen frame on
+// regaining it, so the next View draws the current state.
+func (m *appModel) setFocused(focused bool) {
+	if focused == m.focused {
+		return
+	}
+	m.focused = focused
+	m.questing.Unfocused = !focused
+	m.frozenView = ""
+	if !focused {
+		m.frozenView = m.render()
+	}
+}
+
+// pollWindowFocus checks, after delay, whether the tmux window is focused.
+func (m appModel) pollWindowFocus(delay time.Duration) tea.Cmd {
+	gen, check := m.focusGen, m.windowFocused
+	poll := func() tea.Msg {
+		ok, err := check()
+		return windowFocusMsg{gen: gen, focused: err == nil && ok}
+	}
+	if delay <= 0 {
+		return poll
+	}
+	return tea.Tick(delay, func(time.Time) tea.Msg { return poll() })
+}
+
+func (m appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -232,6 +318,7 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					if dbModel.IsQuesting {
 						m.state = screenQuesting
 						m.questing = questing.NewModelWithDBPath(m.cfg, m.dbPath)
+						m.questing.Unfocused = !m.focused
 						m.questing.SetDimensions(m.width, m.height)
 						return m, m.questing.Init()
 					}
@@ -261,6 +348,7 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if pModel.Completed {
 				m.state = screenQuesting
 				m.questing = questing.NewModelWithDBPath(m.cfg, m.dbPath)
+				m.questing.Unfocused = !m.focused
 				m.questing.SetDimensions(m.width, m.height)
 				return m, m.questing.Init()
 			}
@@ -381,6 +469,13 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m appModel) View() string {
+	if !m.focused && m.frozenView != "" {
+		return m.frozenView
+	}
+	return m.render()
+}
+
+func (m appModel) render() string {
 	var view string
 	switch m.state {
 	case screenDashboard:

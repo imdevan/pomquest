@@ -106,6 +106,36 @@ func (a *Adapter) Restore() error {
 	return nil
 }
 
+// WindowFocused reports whether a tmux client whose terminal has focus is
+// showing this adapter's window. tmux only tracks client focus when the
+// focus-events option is on.
+func (a *Adapter) WindowFocused() (bool, error) {
+	if !a.IsActive() {
+		return false, nil
+	}
+	out, err := run("list-clients", "-F", "#{client_flags}|#{window_id}")
+	if err != nil {
+		return false, err
+	}
+	return windowFocusedIn(out, a.windowID), nil
+}
+
+// windowFocusedIn parses list-clients output of "flags|window_id" lines.
+func windowFocusedIn(out, windowID string) bool {
+	for _, line := range strings.Split(out, "\n") {
+		flags, win, ok := strings.Cut(strings.TrimSpace(line), "|")
+		if !ok || win != windowID {
+			continue
+		}
+		for _, f := range strings.Split(flags, ",") {
+			if f == "focused" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (a *Adapter) renameLocked(name string) error {
 	if name == a.lastName {
 		return nil

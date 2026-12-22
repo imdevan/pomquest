@@ -258,3 +258,73 @@ func TestAppModel_ContinueQuestNavigation(t *testing.T) {
 }
 
 
+
+func TestAppModel_FreezesViewWhileUnfocused(t *testing.T) {
+	m := newAppModelWithDB(domain.DefaultConfig(), filepath.Join(t.TempDir(), "focus_test.db"))
+	m.windowFocused = nil // outside tmux
+
+	updated, _ := m.Update(tea.BlurMsg{})
+	m = updated.(appModel)
+	if m.focused || !m.questing.Unfocused {
+		t.Fatal("expected blur to mark the app and questing screen unfocused")
+	}
+	frozen := m.View()
+
+	// A key moves the dashboard cursor, but the frame must not change.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = updated.(appModel)
+	if m.View() != frozen {
+		t.Fatal("expected view to stay frozen while unfocused")
+	}
+
+	updated, _ = m.Update(tea.FocusMsg{})
+	m = updated.(appModel)
+	if !m.focused || m.questing.Unfocused {
+		t.Fatal("expected focus to mark the app focused")
+	}
+	if m.View() != m.render() {
+		t.Fatal("expected focus to render the current state")
+	}
+	if m.View() == frozen {
+		t.Fatal("expected the redraw to show the cursor moved while unfocused")
+	}
+}
+
+func TestAppModel_TmuxWindowFocusKeepsRendering(t *testing.T) {
+	m := newAppModelWithDB(domain.DefaultConfig(), filepath.Join(t.TempDir(), "tmux_focus_test.db"))
+	windowShown := true
+	m.windowFocused = func() (bool, error) { return windowShown, nil }
+
+	// The pane blurs, but its window is still shown: keep rendering.
+	updated, cmd := m.Update(tea.BlurMsg{})
+	m = updated.(appModel)
+	if cmd == nil {
+		t.Fatal("expected blur inside tmux to poll the window focus")
+	}
+	updated, next := m.Update(cmd())
+	m = updated.(appModel)
+	if !m.focused {
+		t.Fatal("expected the app to stay focused while its tmux window is shown")
+	}
+	if next == nil {
+		t.Fatal("expected polling to continue while the pane is unfocused")
+	}
+
+	// The window is switched away: freeze.
+	windowShown = false
+	updated, _ = m.Update(m.pollWindowFocus(0)())
+	m = updated.(appModel)
+	if m.focused || m.frozenView == "" {
+		t.Fatal("expected the frame to freeze once the window is hidden")
+	}
+
+	// The pane regains focus: polls from before are ignored.
+	stale := m.pollWindowFocus(0)
+	updated, _ = m.Update(tea.FocusMsg{})
+	m = updated.(appModel)
+	updated, _ = m.Update(stale())
+	m = updated.(appModel)
+	if !m.focused {
+		t.Fatal("expected a stale poll not to unfocus the app")
+	}
+}

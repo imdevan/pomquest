@@ -577,3 +577,21 @@ func TestQuestingScreen_PauseMenuRestart(t *testing.T) {
 		t.Errorf("expected restart log message, got %q", last)
 	}
 }
+
+func TestCharacterDelay_UnfocusedFinishesLineAtOnce(t *testing.T) {
+	cfg := domain.DefaultConfig()
+	cfg.CharDelay = 10
+	model := NewModelWithDBPath(cfg, filepath.Join(t.TempDir(), "unfocused_typing.db"))
+	if !model.isTyping {
+		t.Fatal("expected isTyping on initial load with CharDelay > 0")
+	}
+
+	model.Unfocused = true
+	updated, _ := model.Update(charTickMsg{})
+	model = updated.(Model)
+
+	if model.isTyping && model.activeCharIdx != 1 {
+		// Either a fresh line started (idx 1) or typing ended.
+		t.Fatalf("expected the line to finish in one tick while unfocused, got idx %d", model.activeCharIdx)
+	}
+}

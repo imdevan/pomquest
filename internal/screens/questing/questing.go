@@ -87,6 +87,10 @@ type Model struct {
 	// heroCards caches the hero cards render. A pointer, so the copies of the
 	// model made by each Update share it.
 	heroCards *heroCardsCache
+	// Unfocused is set while the terminal has lost focus. The typewriter and
+	// dice animations then finish at once instead of animating unseen, so
+	// the quest (whose timer waits on typing) keeps its pace.
+	Unfocused bool
 }
 
 // NewModel initializes the questing screen using default DB path.
@@ -385,7 +389,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case diceTickMsg:
 		if m.activeDiceAnimator != nil {
-			m.activeDiceAnimator.Tick(m.activeDiceAnimator.FrameInterval())
+			if m.Unfocused {
+				m.activeDiceAnimator.Finish()
+			} else {
+				m.activeDiceAnimator.Tick(m.activeDiceAnimator.FrameInterval())
+			}
 			if m.activeDiceAnimator.IsFinished() {
 				targetIdx := m.activeDiceAnimator.TargetLineIdx
 				if targetIdx >= 0 && targetIdx < len(m.LogMessages) {
@@ -418,6 +426,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				step = 4
 			} else if len(m.pendingActions) > 1 {
 				step = 2
+			}
+			if m.Unfocused {
+				step = len(runes)
+				if a := m.activeDiceAnimator; a != nil {
+					a.Finish()
+					if a.TargetLineIdx >= 0 && a.TargetLineIdx < len(m.LogMessages) {
+						m.LogMessages[a.TargetLineIdx] = a.Render()
+					}
+					m.activeDiceAnimator = nil
+				}
 			}
 
 			if m.activeCharIdx+step <= len(runes) {
