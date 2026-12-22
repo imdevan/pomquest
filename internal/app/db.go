@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -121,7 +122,12 @@ func LoadOrCreateActiveParty(db *gorm.DB) (Party, error) {
 	}
 	party.CurrentPartySize = activeHeroesCount
 	if party.MaxPartySize <= 0 {
+		// Data repair: an older questing save wiped max_party_size to 0.
+		// Supply columns zeroed by the same bug are left alone (they can be rebought).
 		party.MaxPartySize = 1
+		if err := UpdatePartyFields(db, party.ID, map[string]any{"max_party_size": 1}); err != nil {
+			return party, err
+		}
 	}
 	return party, nil
 }
@@ -263,11 +269,35 @@ func ReplaceOrAddHeroInParty(db *gorm.DB, index int, hero Hero) error {
 		}
 	}
 
-	var activeCount int64
-	db.Model(&Hero{}).Where("party_id = ? AND is_dead = ?", party.ID, false).Count(&activeCount)
-	db.Model(&Party{}).Where("id = ?", party.ID).Update("current_party_size", activeCount)
+	return RefreshPartySize(db, party.ID)
+}
 
-	return nil
+// RefreshPartySize recounts the living heroes in a party and stores it in current_party_size.
+func RefreshPartySize(db *gorm.DB, partyID uint) error {
+	var activeCount int64
+	if err := db.Model(&Hero{}).Where("party_id = ? AND is_dead = ?", partyID, false).Count(&activeCount).Error; err != nil {
+		return err
+	}
+	return db.Model(&Party{}).Where("id = ?", partyID).Update("current_party_size", activeCount).Error
+}
+
+// UpdatePartyFields updates only the given columns of a party row, leaving every other column untouched.
+func UpdatePartyFields(db *gorm.DB, partyID uint, fields map[string]any) error {
+	if partyID == 0 {
+		return errors.New("update party fields: party id is 0")
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	return db.Model(&Party{}).Where("id = ?", partyID).Updates(fields).Error
+}
+
+// SavePartyLoot stores the coins and loot a quest has earned without touching the party's other columns.
+func SavePartyLoot(db *gorm.DB, partyID uint, coins, loot int) error {
+	return UpdatePartyFields(db, partyID, map[string]any{
+		"coins": coins,
+		"loot":  loot,
+	})
 }
 
 // LoadActivePartyFromPath opens/connects to the SQLite DB at dbPath and loads or creates the active party.
@@ -553,17 +583,60 @@ func ClearGameLogsToPath(dbPath string, gameStateID uint) error {
 	return ClearGameLogs(db, gameStateID)
 }
 
-// SavePartyHeroes saves updated stats/HP for party heroes.
+// heroCombatColumns are the only hero columns the questing screen may write.
+var heroCombatColumns = []string{"hp", "max_hp", "xp", "level", "status", "is_dead", "updated_at"}
+
+// SavePartyHeroes writes the combat columns (hp, max_hp, xp, level, status, is_dead)
+// of heroes that still belong to partyID. It never inserts or renames a hero.
+//
+// A hero is skipped when the stored row has changed since it was loaded: a
+// different name/class, a different party, or a newer updated_at. This keeps a
+// stale screen from overwriting a fresh recruit. On a successful write the
+// hero's UpdatedAt is advanced so later saves from the same caller still apply.
+// current_party_size is refreshed afterwards.
 func SavePartyHeroes(db *gorm.DB, partyID uint, heroes []Hero) error {
-	for i := range heroes {
-		if heroes[i].PartyID == nil {
-			heroes[i].PartyID = &partyID
-		}
-		if heroes[i].ID != 0 {
-			_ = db.Save(&heroes[i]).Error
-		}
+	if partyID == 0 {
+		return nil
 	}
-	return nil
+	for i := range heroes {
+		h := &heroes[i]
+		if h.ID == 0 {
+			continue
+		}
+
+		var stored Hero
+		err := db.Select("id", "name", "class", "party_id", "updated_at").First(&stored, h.ID).Error
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return err
+		}
+		if stored.PartyID == nil || *stored.PartyID != partyID ||
+			stored.Name != h.Name || stored.Class != h.Class ||
+			(!h.UpdatedAt.IsZero() && stored.UpdatedAt.After(h.UpdatedAt)) {
+			continue
+		}
+
+		now := time.Now().Round(0)
+		err = db.Model(&Hero{}).
+			Where("id = ? AND party_id = ?", h.ID, partyID).
+			Select(heroCombatColumns).
+			Updates(map[string]any{
+				"hp":         h.HP,
+				"max_hp":     h.MaxHP,
+				"xp":         h.XP,
+				"level":      h.Level,
+				"status":     h.Status,
+				"is_dead":    h.IsDead,
+				"updated_at": now,
+			}).Error
+		if err != nil {
+			return err
+		}
+		h.UpdatedAt = now
+	}
+	return RefreshPartySize(db, partyID)
 }
 
 // SavePartyHeroesToPath opens DB at dbPath and saves party hero stats.
@@ -577,5 +650,3 @@ func SavePartyHeroesToPath(dbPath string, partyID uint, heroes []Hero) error {
 	}
 	return SavePartyHeroes(db, partyID, heroes)
 }
-
-

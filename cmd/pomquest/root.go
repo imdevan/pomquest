@@ -100,6 +100,12 @@ func runInteractive(cmd *cobra.Command, opts *rootOptions, args []string) error 
 		cfg = domain.DefaultConfig()
 	}
 
+	lock, err := app.AcquireInstanceLock(app.DefaultDBPath())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Release() }()
+
 	mouse.InitManager()
 	model := newAppModel(cfg)
 	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseAllMotion(), tea.WithoutSignalHandler())

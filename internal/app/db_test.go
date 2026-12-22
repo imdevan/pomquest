@@ -187,4 +187,70 @@ func TestIsPartyQuesting(t *testing.T) {
 	}
 }
 
+// 6.6 a party whose max_party_size was zeroed is repaired to 1 on load and saved.
+func TestLoadOrCreateActiveParty_RepairsMaxPartySize(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "repair.db")
+	db, err := InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	t.Cleanup(func() { _ = CloseDB(dbPath) })
 
+	party, _ := LoadOrCreateActiveParty(db)
+	if err := db.Model(&Party{}).Where("id = ?", party.ID).Updates(map[string]any{"max_party_size": 0, "food_lbs": 0}).Error; err != nil {
+		t.Fatalf("zero columns: %v", err)
+	}
+
+	got, err := LoadOrCreateActiveParty(db)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if got.MaxPartySize != 1 {
+		t.Fatalf("in-memory max_party_size = %d, want 1", got.MaxPartySize)
+	}
+	var stored Party
+	db.First(&stored, party.ID)
+	if stored.MaxPartySize != 1 {
+		t.Fatalf("stored max_party_size = %d, want 1", stored.MaxPartySize)
+	}
+	if stored.FoodLbs != 0 {
+		t.Fatalf("food should be left alone, got %d", stored.FoodLbs)
+	}
+}
+
+// 6.2 SavePartyHeroes only writes heroes in the given party and never inserts.
+func TestSavePartyHeroes_OnlyCombatColumnsAndOwnParty(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "heroes.db")
+	db, err := InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	t.Cleanup(func() { _ = CloseDB(dbPath) })
+
+	h := Hero{Creature: Creature{Noun: Noun{Name: "Ada"}, HP: 5, MaxHP: 5, Attack: 2}, Class: "wizard"}
+	if err := ReplaceOrAddHeroInParty(db, 0, h); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	party, _ := LoadOrCreateActiveParty(db)
+	loaded := party.Heroes
+
+	loaded[0].HP = 2
+	loaded[0].XP = 7
+	loaded[0].Attack = 99                                                                    // not a combat column: must not be written
+	loaded = append(loaded, Hero{Creature: Creature{Noun: Noun{Name: "Ghost"}}, Class: "x"}) // ID 0: never inserted
+	if err := SavePartyHeroes(db, party.ID, loaded); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if err := SavePartyHeroes(db, party.ID+1, loaded[:1]); err != nil {
+		t.Fatalf("save other party: %v", err)
+	}
+
+	var heroes []Hero
+	db.Find(&heroes)
+	if len(heroes) != 1 {
+		t.Fatalf("hero count = %d, want 1", len(heroes))
+	}
+	if heroes[0].HP != 2 || heroes[0].XP != 7 || heroes[0].Attack != 2 {
+		t.Fatalf("unexpected hero after save: %+v", heroes[0])
+	}
+}

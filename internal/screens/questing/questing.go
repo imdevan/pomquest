@@ -953,14 +953,12 @@ func (m *Model) saveCurrentState() {
 		m.QuestID = savedQuest.ID
 	}
 
-	party := app.Party{
-		Coins: m.Supplies.Coins,
-		Loot:  m.Supplies.Loot,
-	}
-	party.ID = m.PartyID
-	_ = app.SaveParty(db, party)
-
+	// Only write what questing changes. Supplies (food, potions, bombs, rope,
+	// shovels, spare parts) are not consumed in the dungeon yet, so they are
+	// left alone; add them here once questing uses them up.
 	if m.PartyID != 0 {
+		_ = app.SavePartyLoot(db, m.PartyID, m.Supplies.Coins, m.Supplies.Loot)
+		// Writes combat columns only, skips heroes changed since load, refreshes party size.
 		_ = app.SavePartyHeroes(db, m.PartyID, m.partyHeroes)
 	}
 
