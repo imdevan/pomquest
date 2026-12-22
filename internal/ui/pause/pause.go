@@ -25,6 +25,8 @@ const (
 	ActionNone Action = iota
 	// ActionResume closes the menu and resumes.
 	ActionResume
+	// ActionRestart asks the screen to restart from the beginning.
+	ActionRestart
 	// ActionQuit asks the screen to save and quit.
 	ActionQuit
 )
@@ -34,20 +36,28 @@ type Item struct {
 	Label  string
 	Key    string // shortcut shown next to the label, e.g. "p"
 	Action Action
+	// Confirm, when set, is the question asked before the action is taken.
+	Confirm string
 }
 
 var (
-	upKey     = key.NewBinding(key.WithKeys("k", "up"))
-	downKey   = key.NewBinding(key.WithKeys("j", "down", "tab"))
-	selectKey = key.NewBinding(key.WithKeys("enter", " "))
-	resumeKey = key.NewBinding(key.WithKeys("p", "esc"))
-	quitKey   = key.NewBinding(key.WithKeys("q"))
+	upKey      = key.NewBinding(key.WithKeys("k", "up"))
+	downKey    = key.NewBinding(key.WithKeys("j", "down", "tab"))
+	selectKey  = key.NewBinding(key.WithKeys("enter", " "))
+	resumeKey  = key.NewBinding(key.WithKeys("p", "esc"))
+	restartKey = key.NewBinding(key.WithKeys("r"))
+	quitKey    = key.NewBinding(key.WithKeys("q"))
+
+	yesKey    = key.NewBinding(key.WithKeys("y", "Y"))
+	noKey     = key.NewBinding(key.WithKeys("n", "N", "esc"))
+	toggleKey = key.NewBinding(key.WithKeys("h", "l", "left", "right", "j", "k", "up", "down", "tab"))
 )
 
 // DefaultItems are the standard pause menu entries.
 func DefaultItems() []Item {
 	return []Item{
 		{Label: "Resume", Key: "p/esc", Action: ActionResume},
+		{Label: "Restart", Key: "r", Action: ActionRestart, Confirm: "Restart the quest? The timer resets to 00:00."},
 		{Label: "Save & quit", Key: "q", Action: ActionQuit},
 	}
 }
@@ -60,6 +70,11 @@ type Model struct {
 	Items    []Item
 	Cursor   int
 	Visible  bool
+
+	// confirming is the item awaiting a yes/no answer (nil when none).
+	confirming *Item
+	// confirmYes is true when "Yes" is highlighted in the prompt.
+	confirmYes bool
 }
 
 // New builds a pause menu with the default items.
@@ -83,7 +98,11 @@ func (m Model) WithSubtitle(s string) Model {
 func (m *Model) Open() {
 	m.Visible = true
 	m.Cursor = 0
+	m.confirming = nil
 }
+
+// Confirming reports whether the menu is showing an "are you sure?" prompt.
+func (m Model) Confirming() bool { return m.confirming != nil }
 
 // Close hides the menu.
 func (m *Model) Close() { m.Visible = false }
@@ -114,6 +133,10 @@ func (m Model) Update(msg tea.Msg) (Model, Action, bool) {
 		return m, ActionNone, false
 	}
 
+	if m.confirming != nil {
+		return m.updateConfirm(k)
+	}
+
 	items := m.items()
 	var action Action
 	switch {
@@ -125,12 +148,50 @@ func (m Model) Update(msg tea.Msg) (Model, Action, bool) {
 		action = items[m.Cursor].Action
 	case key.Matches(k, resumeKey):
 		action = ActionResume
+	case key.Matches(k, restartKey):
+		action = ActionRestart
 	case key.Matches(k, quitKey):
 		action = ActionQuit
 	}
-	if action != ActionNone {
-		m.Visible = false
+	return m.choose(action)
+}
+
+// choose takes action, or asks first when its item needs confirming.
+func (m Model) choose(action Action) (Model, Action, bool) {
+	if action == ActionNone {
+		return m, ActionNone, true
 	}
+	for _, it := range m.items() {
+		if it.Action == action && it.Confirm != "" {
+			item := it
+			m.confirming = &item
+			m.confirmYes = false // default to the safe answer
+			return m, ActionNone, true
+		}
+	}
+	m.Visible = false
+	return m, action, true
+}
+
+func (m Model) updateConfirm(k tea.KeyMsg) (Model, Action, bool) {
+	switch {
+	case key.Matches(k, yesKey):
+		m.confirmYes = true
+	case key.Matches(k, noKey):
+		m.confirmYes = false
+	case key.Matches(k, toggleKey):
+		m.confirmYes = !m.confirmYes
+		return m, ActionNone, true
+	case key.Matches(k, selectKey):
+	default:
+		return m, ActionNone, true
+	}
+	action := m.confirming.Action
+	m.confirming = nil
+	if !m.confirmYes {
+		return m, ActionNone, true
+	}
+	m.Visible = false
 	return m, action, true
 }
 
@@ -159,6 +220,9 @@ func (m Model) Popup() string {
 		rows = append(rows, mutedStyle.Render(m.Subtitle))
 	}
 	rows = append(rows, "")
+	if m.confirming != nil {
+		return m.box(append(rows, m.confirmRows(itemStyle, selStyle, mutedStyle)...))
+	}
 	for i, it := range items {
 		cursor, style := "  ", itemStyle
 		if i == m.Cursor {
@@ -172,7 +236,27 @@ func (m Model) Popup() string {
 		rows = append(rows, row)
 	}
 	rows = append(rows, "", mutedStyle.Render("j/k move · enter select"))
+	return m.box(rows)
+}
 
+func (m Model) confirmRows(text, sel, muted lipgloss.Style) []string {
+	pointer := icon.GetNerdFont(icon.KeyPointRight) + " "
+	yes, no := text.Render("  Yes"), text.Render("  No")
+	if m.confirmYes {
+		yes = sel.Render(pointer + "Yes")
+	} else {
+		no = sel.Render(pointer + "No")
+	}
+	return []string{
+		text.Render(m.confirming.Confirm),
+		"",
+		yes + "    " + no,
+		"",
+		muted.Render("y/n · enter confirm · esc cancel"),
+	}
+}
+
+func (m Model) box(rows []string) string {
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(m.Theme.Primary).

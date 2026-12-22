@@ -545,3 +545,32 @@ func TestQuestingScreen_PauseMenu(t *testing.T) {
 		t.Errorf("expected q in pause menu to quit")
 	}
 }
+
+func TestQuestingScreen_PauseMenuRestart(t *testing.T) {
+	cfg := domain.DefaultConfig()
+	m := NewModelWithDBPath(cfg, filepath.Join(t.TempDir(), "restart.db"))
+	m.CharDelay = 0
+	m.ProgressData.CurrentSecs = 600
+	m.CurrentRoom = 4
+	m.DungeonState = "Fighting"
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	m = updated.(Model)
+	if !m.Paused || !m.PauseMenu.Confirming() || m.CurrentRoom != 4 {
+		t.Fatalf("expected r to ask before restarting")
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m = updated.(Model)
+
+	if m.Paused || m.PauseMenu.Visible {
+		t.Fatalf("expected restart to resume, paused=%v visible=%v", m.Paused, m.PauseMenu.Visible)
+	}
+	if m.ProgressData.CurrentSecs != 0 || m.CurrentRoom != 1 || m.DungeonState != "Entering" {
+		t.Errorf("expected reset quest, got secs=%d room=%d state=%s", m.ProgressData.CurrentSecs, m.CurrentRoom, m.DungeonState)
+	}
+	if last := m.LogMessages[len(m.LogMessages)-1]; !strings.Contains(last, "re-enters") {
+		t.Errorf("expected restart log message, got %q", last)
+	}
+}

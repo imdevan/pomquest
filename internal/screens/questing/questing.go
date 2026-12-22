@@ -325,6 +325,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.Paused = false
 			m.saveCurrentState()
 			return m, m.tmuxCmd()
+		case pause.ActionRestart:
+			cmd := m.restart()
+			return m, tea.Batch(cmd, m.tmuxCmd())
 		case pause.ActionQuit:
 			return m, m.quit()
 		}
@@ -542,6 +545,35 @@ func (m *Model) quit() tea.Cmd {
 	m.RestoreTmuxWindow()
 	m.Quitted = true
 	return tea.Batch(tea.ClearScreen, tea.Quit)
+}
+
+// restart sends the party back to the dungeon entrance with a fresh focus
+// timer, unpaused. Heroes, coins and loot keep their current state.
+func (m *Model) restart() tea.Cmd {
+	m.Paused = false
+	m.ProgressData.CurrentSecs = 0
+	m.AutoTickCounter = 0
+	m.TurnTickSecs = 0
+	m.CurrentRoom = 1
+	m.DungeonState = "Entering"
+	m.TurnPhase = "hero"
+	m.ActiveHeroIdx = 0
+	m.ActiveMonsters = nil
+	m.TurnQueue = nil
+	m.CurrentTurnIdx = 0
+	m.StepPhase = 0
+	m.TurnCycleState = dungeon.TurnCycleState{}
+	m.activeDiceAnimator = nil
+	m.LogScrollOffset = 0
+	m.pendingActions = nil
+	m.isTyping = false
+	for i := range m.Heroes {
+		m.Heroes[i].IsActive = false
+	}
+	m.clearAllHeroAnimations()
+	cmd := m.appendActionLog(fmt.Sprintf("🔄 The Party regroups and re-enters %s...", m.ProgressData.Destination))
+	m.saveCurrentState()
+	return cmd
 }
 
 // tmuxCmd returns a command that renames the tmux window to the quest clock.
