@@ -17,6 +17,7 @@ const commandTimeout = 500 * time.Millisecond
 type Adapter struct {
 	windowID     string
 	originalName string
+	autoRename   bool
 	isActive     bool
 
 	mu       sync.Mutex
@@ -35,6 +36,9 @@ func New() *Adapter {
 			if name, err := run("display-message", "-t", id, "-p", "#W"); err == nil {
 				a.originalName = name
 				a.lastName = name
+			}
+			if auto, err := run("display-message", "-t", id, "-p", "#{automatic-rename}"); err == nil {
+				a.autoRename = auto == "1"
 			}
 		}
 	}
@@ -72,7 +76,10 @@ func (a *Adapter) RenameWindow(name string) error {
 }
 
 // Restore resets the window name to the one captured at initialization and
-// stops the adapter, so renames still in flight cannot overwrite it.
+// stops the adapter, so renames still in flight cannot overwrite it. If the
+// window was auto-renaming before (tmux's default), automatic-rename is
+// switched back on so tmux resumes naming it after the running program;
+// rename-window turns it off.
 func (a *Adapter) Restore() error {
 	if !a.IsActive() {
 		return nil
@@ -83,10 +90,20 @@ func (a *Adapter) Restore() error {
 		return nil
 	}
 	a.stopped = true
-	if a.originalName == "" {
+	if a.lastName == a.originalName && !a.autoRename {
 		return nil
 	}
-	return a.renameLocked(a.originalName)
+	if a.originalName != "" {
+		if err := a.renameLocked(a.originalName); err != nil {
+			return err
+		}
+	}
+	if a.autoRename {
+		if _, err := run("set-option", "-w", "-t", a.windowID, "automatic-rename", "on"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *Adapter) renameLocked(name string) error {
