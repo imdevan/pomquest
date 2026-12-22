@@ -498,3 +498,50 @@ func TestQuestingScreen_HeightStability(t *testing.T) {
 	}
 }
 
+
+func TestQuestingScreen_PauseMenu(t *testing.T) {
+	cfg := domain.DefaultConfig()
+	m := NewModelWithDBPath(cfg, filepath.Join(t.TempDir(), "pause.db"))
+	m.CharDelay = 0
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	m = updated.(Model)
+	if !m.Paused || !m.PauseMenu.Visible {
+		t.Fatalf("expected p to pause and open menu, paused=%v visible=%v", m.Paused, m.PauseMenu.Visible)
+	}
+	if !strings.Contains(m.View(), "Resume") {
+		t.Errorf("expected pause menu in view")
+	}
+
+	// Enter is handled by the menu (selects Resume) instead of reaching the screen.
+	logs := len(m.LogMessages)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(Model)
+	if m.Paused || m.PauseMenu.Visible {
+		t.Fatalf("expected enter on Resume to unpause")
+	}
+	if len(m.LogMessages) != logs {
+		t.Errorf("expected no combat step while selecting from menu")
+	}
+
+	// "?" from the menu opens help on top; closing help returns to the menu.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	m = updated.(Model)
+	if !m.Help.Visible || !m.PauseMenu.Visible {
+		t.Fatalf("expected help over pause menu")
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(Model)
+	if m.Help.Visible || !m.PauseMenu.Visible || !m.Paused {
+		t.Fatalf("expected esc to close only help")
+	}
+
+	// q from the menu saves and quits.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	m = updated.(Model)
+	if !m.Quitted {
+		t.Errorf("expected q in pause menu to quit")
+	}
+}

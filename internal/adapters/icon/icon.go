@@ -114,6 +114,9 @@ const (
 	KeyBiomeMountains IconKey = "biome_mountains"
 	KeyBiomeIsland    IconKey = "biome_island"
 	KeyBiomeDesert    IconKey = "biome_desert"
+
+	// UI keys
+	KeyPointRight IconKey = "point_right"
 )
 
 // IconPair stores both the Nerd Font UTF icon equivalent and the Emoji variant.
@@ -211,6 +214,8 @@ var registry = map[IconKey]IconPair{
 	KeyBiomeMountains: {NerdFont: "🏔️", Emoji: "🏔️"},
 	KeyBiomeIsland:    {NerdFont: "🏝️", Emoji: "🏝️"},
 	KeyBiomeDesert:    {NerdFont: "🏜️", Emoji: "🏜️"},
+
+	KeyPointRight: {NerdFont: "", Emoji: "👉"},
 
 	KeyItemUsage: {NerdFont: "", Emoji: "🎒"},
 	KeyDiet:      {NerdFont: "", Emoji: "🍽️"},

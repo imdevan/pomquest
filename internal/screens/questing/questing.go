@@ -20,6 +20,7 @@ import (
 	"github.com/pomquest/internal/ui"
 	"github.com/pomquest/internal/ui/dice_animation"
 	"github.com/pomquest/internal/ui/help"
+	"github.com/pomquest/internal/ui/pause"
 )
 
 var AnimDuration = 500 * time.Millisecond
@@ -47,6 +48,7 @@ type Model struct {
 	Width              int
 	Height             int
 	Help               help.Model
+	PauseMenu          pause.Model
 	CharDelay          int
 	DungeonState       string
 	TurnPhase          string
@@ -267,6 +269,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		QuestID:       questID,
 		partyHeroes:   partyHeroes,
 		rng:           rng,
+		PauseMenu:     pause.New(theme),
 	}
 
 	if cfg.UpdateTmuxWindow {
@@ -312,6 +315,19 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var handled bool
 	if m.Help, handled = m.Help.Update(msg); handled {
+		return m, nil
+	}
+
+	var action pause.Action
+	if m.PauseMenu, action, handled = m.PauseMenu.Update(msg); handled {
+		switch action {
+		case pause.ActionResume:
+			m.Paused = false
+			m.saveCurrentState()
+			return m, m.tmuxCmd()
+		case pause.ActionQuit:
+			return m, m.quit()
+		}
 		return m, nil
 	}
 
@@ -460,20 +476,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
-			m.saveCurrentState()
-			m.RestoreTmuxWindow()
-			m.Quitted = true
-			return m, tea.Batch(tea.ClearScreen, tea.Quit)
+			return m, m.quit()
 
 		case "p", "esc":
 			if m.LogScrollOffset > 0 {
 				cmd := m.exitScrollMode()
 				return m, cmd
-			} else {
-				m.Paused = !m.Paused
-				m.saveCurrentState()
-				return m, m.tmuxCmd()
 			}
+			m.Paused = true
+			m.PauseMenu.Open()
+			m.saveCurrentState()
+			return m, nil
 
 		case "k", "up":
 			m.LogScrollOffset++
@@ -521,6 +534,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+// quit saves the quest and exits the questing screen.
+func (m *Model) quit() tea.Cmd {
+	m.saveCurrentState()
+	m.RestoreTmuxWindow()
+	m.Quitted = true
+	return tea.Batch(tea.ClearScreen, tea.Quit)
 }
 
 // tmuxCmd returns a command that renames the tmux window to the quest clock.
@@ -973,13 +994,23 @@ func (m Model) HelpKeys() []key.Binding {
 		help.Bind("space", "attack / step (skips animation)"),
 		help.Bind("k/↑", "scroll log up"),
 		help.Bind("j/↓", "scroll log down"),
-		help.Bind("p/esc", "pause / resume (esc exits log scroll)"),
+		help.Bind("p/esc", "pause menu (esc exits log scroll)"),
 		help.Bind("q", "save & return to the hearth"),
 	}
 }
 
 func (m Model) View() string {
-	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+	base := m.view()
+	if m.Quitted {
+		return base
+	}
+	clock := fmt.Sprintf("%s / %s", formatClock(m.ProgressData.CurrentSecs), formatClock(m.ProgressData.TotalSecs))
+	base = m.PauseMenu.WithTheme(m.Theme).WithSubtitle(clock).View(base, m.Width, m.Height)
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(base, m.Width, m.Height)
+}
+
+func formatClock(secs int) string {
+	return fmt.Sprintf("%02d:%02d", secs/60, secs%60)
 }
 
 func (m Model) view() string {
