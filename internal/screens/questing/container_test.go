@@ -1,8 +1,12 @@
 package questing
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/ui"
@@ -74,3 +78,43 @@ func TestQuestContainerComponent_FourSectionsSpacing(t *testing.T) {
 	}
 }
 
+
+// The container pads with ui.PadRightToWidth instead of a lipgloss Width
+// style; real questing sections must render exactly as the lipgloss style did.
+func TestQuestContainerComponent_MatchesLipglossWidthStyle(t *testing.T) {
+	cfg := domain.DefaultConfig()
+	m := NewModelWithDBPath(cfg, filepath.Join(t.TempDir(), "container.db"))
+	for i := 0; i < 20; i++ {
+		m.LogMessages = append(m.LogMessages, fmt.Sprintf("⚔️ Hero %d strikes the goblin for %d damage!", i, i))
+	}
+
+	for _, width := range []int{60, 80, DefaultContainerWidth} {
+		m.SetDimensions(width, 50)
+		containerWidth := min(DefaultContainerWidth, m.Responsive.Width())
+		sections := []string{
+			NewLogComponent(m.Theme, m.LogTitle, m.ProgressData.Destination, "Room #1", m.displayLogMessages(), containerWidth, m.Height, 0).View(),
+			NewHeroCardsComponent(m.Theme, m.Heroes, containerWidth, m.Responsive).View(),
+			NewSuppliesComponent(m.Theme, m.Supplies, containerWidth, m.Responsive).View(),
+			NewTimerComponent(m.Theme, m.ProgressData, containerWidth, m.Responsive).View(),
+		}
+
+		c := NewQuestContainerComponent(m.Theme, containerWidth, m.Responsive)
+		got := c.Render(sections...)
+
+		var sb strings.Builder
+		for i, s := range sections {
+			sb.WriteString(s)
+			if i < len(sections)-1 {
+				if i == 1 {
+					sb.WriteString("\n")
+				} else {
+					sb.WriteString("\n\n")
+				}
+			}
+		}
+		want := lipgloss.NewStyle().Width(containerWidth).Align(lipgloss.Left).Render(sb.String())
+		if got != want {
+			t.Fatalf("width %d: container output differs from lipgloss width style", width)
+		}
+	}
+}

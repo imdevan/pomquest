@@ -71,6 +71,5 @@ func (c QuestContainerComponent) Render(sections ...string) string {
 			}
 		}
 	}
-	contentStyle := lipgloss.NewStyle().Width(c.Width).Align(lipgloss.Left)
-	return contentStyle.Render(sb.String())
+	return ui.PadRightToWidth(c.Width, sb.String())
 }
