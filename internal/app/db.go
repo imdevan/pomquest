@@ -97,7 +97,7 @@ func LoadOrCreateActiveParty(db *gorm.DB) (Party, error) {
 	}
 
 	var party Party
-	err := db.Preload("Heroes").First(&party).Error
+	err := db.Preload("Heroes", func(tx *gorm.DB) *gorm.DB { return tx.Order("id") }).First(&party).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			party = Party{
@@ -114,6 +114,21 @@ func LoadOrCreateActiveParty(db *gorm.DB) (Party, error) {
 		return party, err
 	}
 
+	if party.MaxPartySize <= 0 || party.MaxPartySize > PartySizeLimit {
+		// Data repair: an older questing save wiped max_party_size to 0.
+		// Supply columns zeroed by the same bug are left alone (they can be rebought).
+		party.MaxPartySize = ClampPartySize(party.MaxPartySize)
+		if err := UpdatePartyFields(db, party.ID, map[string]any{"max_party_size": party.MaxPartySize}); err != nil {
+			return party, err
+		}
+	}
+
+	// Only the first MaxPartySize heroes are in the active roster. Heroes past
+	// that stay in the DB (benched) and return if the party size grows again.
+	if len(party.Heroes) > party.MaxPartySize {
+		party.Heroes = party.Heroes[:party.MaxPartySize]
+	}
+
 	var activeHeroesCount int
 	for _, h := range party.Heroes {
 		if !h.IsDead {
@@ -121,15 +136,50 @@ func LoadOrCreateActiveParty(db *gorm.DB) (Party, error) {
 		}
 	}
 	party.CurrentPartySize = activeHeroesCount
-	if party.MaxPartySize <= 0 {
-		// Data repair: an older questing save wiped max_party_size to 0.
-		// Supply columns zeroed by the same bug are left alone (they can be rebought).
-		party.MaxPartySize = 1
-		if err := UpdatePartyFields(db, party.ID, map[string]any{"max_party_size": 1}); err != nil {
-			return party, err
-		}
-	}
 	return party, nil
+}
+
+// PartySizeMin and PartySizeLimit bound the party size chosen in settings.
+const (
+	PartySizeMin   = 1
+	PartySizeLimit = 4
+)
+
+// ClampPartySize keeps a party size within [PartySizeMin, PartySizeLimit].
+func ClampPartySize(n int) int {
+	if n < PartySizeMin {
+		return PartySizeMin
+	}
+	if n > PartySizeLimit {
+		return PartySizeLimit
+	}
+	return n
+}
+
+// SetPartySize stores the active party's max size (clamped to 1-4) and
+// refreshes current_party_size. It returns the stored size.
+func SetPartySize(db *gorm.DB, size int) (int, error) {
+	party, err := LoadOrCreateActiveParty(db)
+	if err != nil {
+		return 0, err
+	}
+	size = ClampPartySize(size)
+	if err := UpdatePartyFields(db, party.ID, map[string]any{"max_party_size": size}); err != nil {
+		return 0, err
+	}
+	return size, RefreshPartySize(db, party.ID)
+}
+
+// SetPartySizeToPath opens the DB at dbPath and sets the active party's max size.
+func SetPartySizeToPath(dbPath string, size int) (int, error) {
+	if dbPath == "" {
+		dbPath = DefaultDBPath()
+	}
+	db, err := InitDB(dbPath)
+	if err != nil {
+		return 0, err
+	}
+	return SetPartySize(db, size)
 }
 
 var (
@@ -273,10 +323,25 @@ func ReplaceOrAddHeroInParty(db *gorm.DB, index int, hero Hero) error {
 }
 
 // RefreshPartySize recounts the living heroes in a party and stores it in current_party_size.
+// Only heroes in the active roster (the first max_party_size) are counted.
 func RefreshPartySize(db *gorm.DB, partyID uint) error {
-	var activeCount int64
-	if err := db.Model(&Hero{}).Where("party_id = ? AND is_dead = ?", partyID, false).Count(&activeCount).Error; err != nil {
+	var party Party
+	if err := db.Select("id", "max_party_size").First(&party, partyID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
 		return err
+	}
+	var heroes []Hero
+	if err := db.Select("id", "is_dead").Where("party_id = ?", partyID).Order("id").
+		Limit(ClampPartySize(party.MaxPartySize)).Find(&heroes).Error; err != nil {
+		return err
+	}
+	var activeCount int
+	for _, h := range heroes {
+		if !h.IsDead {
+			activeCount++
+		}
 	}
 	return db.Model(&Party{}).Where("id = ?", partyID).Update("current_party_size", activeCount).Error
 }

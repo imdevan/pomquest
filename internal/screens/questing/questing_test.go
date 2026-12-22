@@ -94,6 +94,9 @@ func TestQuestingScreenWithDB(t *testing.T) {
 		Level:  4,
 		Status: "Healthy",
 	}
+	if _, err := app.SetPartySize(db, 2); err != nil {
+		t.Fatalf("failed to set party size: %v", err)
+	}
 	if err := app.ReplaceOrAddHeroInParty(db, 0, hero1); err != nil {
 		t.Fatalf("failed to add hero1: %v", err)
 	}

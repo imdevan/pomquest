@@ -13,7 +13,7 @@ import (
 
 func TestSettingsScreen_TitleAndNoSubtitles(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	m := NewModel(cfg)
+	m := newTestModel(t, cfg)
 
 	view := m.View()
 
@@ -33,7 +33,7 @@ func TestSettingsScreen_TitleAndNoSubtitles(t *testing.T) {
 
 func TestSettingsScreen_Navigation(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	m := NewModel(cfg)
+	m := newTestModel(t, cfg)
 
 	if m.Cursor != 0 {
 		t.Fatalf("expected initial cursor to be 0, got %d", m.Cursor)
@@ -56,7 +56,7 @@ func TestSettingsScreen_Navigation(t *testing.T) {
 
 func TestSettingsScreen_SFXToggle1Layer(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	m := NewModel(cfg)
+	m := newTestModel(t, cfg)
 
 	initialSFX := m.AudioSFXEnabled
 
@@ -88,7 +88,7 @@ func TestSettingsScreen_SFXToggle1Layer(t *testing.T) {
 
 func TestSettingsScreen_MusicToggle1Layer(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	m := NewModel(cfg)
+	m := newTestModel(t, cfg)
 
 	initialMusic := m.AudioMusicMuted
 
@@ -120,10 +120,10 @@ func TestSettingsScreen_MusicToggle1Layer(t *testing.T) {
 
 func TestSettingsScreen_Credits1Layer(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	m := NewModel(cfg)
+	m := newTestModel(t, cfg)
 
-	// Press '4' for Credits
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'4'}})
+	// Press '5' for Credits
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'5'}})
 	if cmd != nil {
 		updated, _ = updated.(Model).Update(cmd())
 	}
@@ -191,7 +191,7 @@ func TestSettingsScreen_ResetGameData(t *testing.T) {
 
 func TestSettingsScreen_Quit(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	m := NewModel(cfg)
+	m := newTestModel(t, cfg)
 
 	// Press 'q'
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
@@ -207,7 +207,7 @@ func TestSettingsScreen_Quit(t *testing.T) {
 
 func TestSettingsScreen_SmallScreenUnsupported(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	m := NewModel(cfg)
+	m := newTestModel(t, cfg)
 	m.SetDimensions(40, 24) // SM breakpoint or less
 
 	view := m.View()
@@ -218,7 +218,7 @@ func TestSettingsScreen_SmallScreenUnsupported(t *testing.T) {
 
 func TestSettingsScreen_MenuCardStyleAndFocusedState(t *testing.T) {
 	cfg := domain.DefaultConfig()
-	m := NewModel(cfg)
+	m := newTestModel(t, cfg)
 
 	view := m.View()
 
@@ -250,5 +250,70 @@ func TestSettingsScreen_MenuCardStyleAndFocusedState(t *testing.T) {
 	}
 	if mFinal.Selected != ChoiceSFX {
 		t.Errorf("expected ChoiceSFX after transition, got %v", mFinal.Selected)
+	}
+}
+
+func newTestModel(t *testing.T, cfg domain.Config) Model {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "settings_test.db")
+	t.Cleanup(func() { _ = app.CloseDB(dbPath) })
+	return NewModelWithDBPath(cfg, dbPath)
+}
+
+func pressKey(m Model, r rune) Model {
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	if cmd != nil {
+		updated, _ = updated.(Model).Update(cmd())
+	}
+	return updated.(Model)
+}
+
+func TestSettingsScreen_PartySizeCyclesAndPersists(t *testing.T) {
+	cfg := domain.DefaultConfig()
+	dbPath := filepath.Join(t.TempDir(), "party_size.db")
+	t.Cleanup(func() { _ = app.CloseDB(dbPath) })
+	m := NewModelWithDBPath(cfg, dbPath)
+
+	if m.PartySize != 1 {
+		t.Fatalf("expected default party size 1, got %d", m.PartySize)
+	}
+	if !strings.Contains(m.View(), "Party Size: 1 hero") {
+		t.Fatalf("expected menu to show party size, got:\n%s", m.View())
+	}
+
+	for want := 2; want <= 4; want++ {
+		m = pressKey(m, 'p')
+		if m.PartySize != want {
+			t.Fatalf("expected party size %d, got %d", want, m.PartySize)
+		}
+	}
+	// Wraps back to 1 after 4.
+	m = pressKey(m, '4')
+	if m.PartySize != 1 {
+		t.Fatalf("expected party size to wrap to 1, got %d", m.PartySize)
+	}
+
+	// Left/right adjust when the cursor is on party size.
+	m = pressKey(m, 'l')
+	m = pressKey(m, 'l')
+	if m.PartySize != 3 {
+		t.Fatalf("expected party size 3 after two 'l', got %d", m.PartySize)
+	}
+	m = pressKey(m, 'h')
+	if m.PartySize != 2 {
+		t.Fatalf("expected party size 2 after 'h', got %d", m.PartySize)
+	}
+
+	party, err := app.LoadActivePartyFromPath(dbPath)
+	if err != nil {
+		t.Fatalf("load party: %v", err)
+	}
+	if party.MaxPartySize != 2 {
+		t.Fatalf("expected stored max_party_size 2, got %d", party.MaxPartySize)
+	}
+
+	// A fresh settings screen reads the stored size.
+	if again := NewModelWithDBPath(cfg, dbPath); again.PartySize != 2 {
+		t.Fatalf("expected reloaded party size 2, got %d", again.PartySize)
 	}
 }

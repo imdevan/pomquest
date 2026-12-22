@@ -30,6 +30,7 @@ const (
 	ChoiceReset Choice = iota
 	ChoiceSFX
 	ChoiceMusic
+	ChoicePartySize
 	ChoiceCredits
 	ChoiceBack
 )
@@ -51,6 +52,7 @@ type Model struct {
 	ConfirmReset    ui.ConfirmationModel
 	AudioSFXEnabled bool
 	AudioMusicMuted bool
+	PartySize       int
 	StatusNotice    string
 	Quitted         bool
 	Width           int
@@ -77,9 +79,11 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		ConfirmReset:    ui.NewConfirmationModel("Reset Game Data?", "Are you sure you want to reset all game data and auto-migrate the database?", theme).WithBorderless(true),
 		AudioSFXEnabled: true,
 		AudioMusicMuted: true,
+		PartySize:       app.PartySizeMin,
 		Width:           80,
 		Height:          24,
 	}
+	m.loadPartySize()
 	m.updateChoices()
 	return m
 }
@@ -89,9 +93,36 @@ func (m *Model) updateChoices() {
 		"1. ♻  Reset Game Data (SQL DB)",
 		fmt.Sprintf("2. 🔊 Sound Effects: %s", sfxStatus(m.AudioSFXEnabled)),
 		fmt.Sprintf("3. 🎵 Background Music: %s", musicStatus(m.AudioMusicMuted)),
-		"4. 📜 Credits & License",
-		"5. ⬅  Back to Hearth",
+		fmt.Sprintf("4. 👥 Party Size: %s", partySizeStatus(m.PartySize)),
+		"5. 📜 Credits & License",
+		"6. ⬅  Back to Hearth",
 	}
+}
+
+// loadPartySize reads the active party's max size from the DB.
+func (m *Model) loadPartySize() {
+	party, err := app.LoadActivePartyFromPath(m.DBPath)
+	if err != nil {
+		return
+	}
+	m.PartySize = app.ClampPartySize(party.MaxPartySize)
+}
+
+// setPartySize stores a new party size (wrapping within 1-4) and updates the menu.
+func (m *Model) setPartySize(size int) {
+	if size > app.PartySizeLimit {
+		size = app.PartySizeMin
+	} else if size < app.PartySizeMin {
+		size = app.PartySizeLimit
+	}
+	stored, err := app.SetPartySizeToPath(m.DBPath, size)
+	if err != nil {
+		m.StatusNotice = fmt.Sprintf("❌ Failed to save party size: %v", err)
+		return
+	}
+	m.PartySize = stored
+	m.StatusNotice = fmt.Sprintf("👥 Party Size: %s", partySizeStatus(m.PartySize))
+	m.updateChoices()
 }
 
 // SetDimensions updates responsive dimensions for the settings view.
@@ -185,12 +216,24 @@ func (m Model) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "3", "m":
 			m.Cursor = 2
 			return m.triggerChoiceSelection(ChoiceMusic)
-		case "4", "c":
+		case "4", "p":
 			m.Cursor = 3
-			return m.triggerChoiceSelection(ChoiceCredits)
-		case "5":
+			return m.triggerChoiceSelection(ChoicePartySize)
+		case "5", "c":
 			m.Cursor = 4
+			return m.triggerChoiceSelection(ChoiceCredits)
+		case "6":
+			m.Cursor = 5
 			return m.triggerChoiceSelection(ChoiceBack)
+
+		case "left", "h", "-":
+			if Choice(m.Cursor) == ChoicePartySize {
+				m.setPartySize(m.PartySize - 1)
+			}
+		case "right", "l", "+", "=":
+			if Choice(m.Cursor) == ChoicePartySize {
+				m.setPartySize(m.PartySize + 1)
+			}
 
 		case "enter", "space":
 			return m.triggerChoiceSelection(Choice(m.Cursor))
@@ -226,6 +269,8 @@ func (m Model) handleChoiceSelection(choice Choice) (tea.Model, tea.Cmd) {
 		m.AudioMusicMuted = !m.AudioMusicMuted
 		m.StatusNotice = fmt.Sprintf("🎵 Background Music: %s", musicStatus(m.AudioMusicMuted))
 		m.updateChoices()
+	case ChoicePartySize:
+		m.setPartySize(m.PartySize + 1)
 	case ChoiceCredits:
 		m.StatusNotice = "📜 PomQuest • Built with Charm Bubble Tea & LipGloss • MIT License"
 	case ChoiceBack:
@@ -248,6 +293,8 @@ func (m Model) updateConfirmReset(msg tea.Msg) (tea.Model, tea.Cmd) {
 					} else {
 						m.StatusNotice = "✅ Local SQLite DB reset and auto-migrated successfully!"
 					}
+					m.loadPartySize()
+					m.updateChoices()
 				} else {
 					m.StatusNotice = "Reset cancelled."
 				}
@@ -264,6 +311,13 @@ func sfxStatus(enabled bool) string {
 		return "Enabled"
 	}
 	return "Disabled"
+}
+
+func partySizeStatus(size int) string {
+	if size == 1 {
+		return "1 hero"
+	}
+	return fmt.Sprintf("%d heroes", size)
 }
 
 func musicStatus(muted bool) string {
@@ -286,10 +340,12 @@ func (m Model) HelpKeys() []key.Binding {
 	return []key.Binding{
 		help.Bind("↑/↓ k/j", "navigate"),
 		help.Bind("enter/space", "select"),
-		help.Bind("1-5", "quick select"),
+		help.Bind("1-6", "quick select"),
 		help.Bind("r", "reset database"),
 		help.Bind("s", "toggle sound effects"),
 		help.Bind("m", "toggle music"),
+		help.Bind("p", "cycle party size (1-4)"),
+		help.Bind("←/→ h/l", "change party size"),
 		help.Bind("c", "credits"),
 		help.Bind("q/esc/b", "back"),
 	}

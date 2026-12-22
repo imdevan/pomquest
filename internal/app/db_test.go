@@ -254,3 +254,50 @@ func TestSavePartyHeroes_OnlyCombatColumnsAndOwnParty(t *testing.T) {
 		t.Fatalf("unexpected hero after save: %+v", heroes[0])
 	}
 }
+
+// Party size caps the active roster; benched heroes return when it grows.
+func TestSetPartySize_CapsActiveRoster(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "party_size.db")
+	db, err := InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	t.Cleanup(func() { _ = CloseDB(dbPath) })
+
+	if size, err := SetPartySize(db, 4); err != nil || size != 4 {
+		t.Fatalf("set size 4: size=%d err=%v", size, err)
+	}
+	for i, name := range []string{"A", "B", "C", "D"} {
+		h := Hero{Creature: Creature{Noun: Noun{Name: name}, HP: 5, MaxHP: 5}, Class: "fighter"}
+		if err := ReplaceOrAddHeroInParty(db, i, h); err != nil {
+			t.Fatalf("add %s: %v", name, err)
+		}
+	}
+
+	if _, err := SetPartySize(db, 2); err != nil {
+		t.Fatalf("set size 2: %v", err)
+	}
+	party, err := LoadOrCreateActiveParty(db)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(party.Heroes) != 2 || party.Heroes[0].Name != "A" || party.Heroes[1].Name != "B" {
+		t.Fatalf("expected roster [A B], got %d heroes", len(party.Heroes))
+	}
+	var stored Party
+	db.First(&stored, party.ID)
+	if stored.CurrentPartySize != 2 {
+		t.Fatalf("stored current_party_size = %d, want 2", stored.CurrentPartySize)
+	}
+
+	if size, _ := SetPartySize(db, 9); size != 4 {
+		t.Fatalf("expected clamp to 4, got %d", size)
+	}
+	party, _ = LoadOrCreateActiveParty(db)
+	if len(party.Heroes) != 4 {
+		t.Fatalf("expected benched heroes back, got %d", len(party.Heroes))
+	}
+	if size, _ := SetPartySize(db, 0); size != 1 {
+		t.Fatalf("expected clamp to 1, got %d", size)
+	}
+}
