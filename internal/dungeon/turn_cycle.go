@@ -26,6 +26,8 @@ type TurnResult struct {
 	QueueReset    bool
 }
 
+const partyDefeatedLog = "💀 THE PARTY HAS BEEN DEFEATED! All heroes have fallen."
+
 // TurnCycleState tracks sub-phase progress for the active combat turn step.
 type TurnCycleState struct {
 	StepPhase   int // 0: declaration, 1: roll, 2: target_reaction, 3: target_roll, 4: resolution, 5: death_declaration
@@ -43,6 +45,10 @@ type TurnCycleState struct {
 	Blocked     bool
 	Dmg         int
 	TargetSlain bool
+
+	// TargetHeroIdx is the hero a monster is attacking. It is chosen in the
+	// declaration phase and stays fixed until the attack is finished.
+	TargetHeroIdx int
 }
 
 // FormatEntityName prepends the entity icon to its name if not already present.
@@ -107,6 +113,17 @@ func HasLivingHeroes(heroes []app.Hero) bool {
 		}
 	}
 	return false
+}
+
+// chooseTargetHero returns the index of the hero a monster attacks, or -1 if
+// every hero is dead. Monsters attack the first living hero in party order.
+func chooseTargetHero(heroes []app.Hero) int {
+	for i, h := range heroes {
+		if !h.IsDead && h.HP > 0 {
+			return i
+		}
+	}
+	return -1
 }
 
 // ExecuteCombatTurnCycle executes a single sub-phase step for the current combatant in the cycle queue.
@@ -192,18 +209,14 @@ func ExecuteCombatTurnCycle(
 			return res
 		}
 
-		livingHeroIdx := -1
-		for i, h := range heroes {
-			if !h.IsDead && h.HP > 0 {
-				livingHeroIdx = i
-				break
+		if *stepPhase == 0 {
+			targetIdx := chooseTargetHero(heroes)
+			if targetIdx == -1 {
+				res.DungeonState = "Defeat"
+				res.ActionLogs = append(res.ActionLogs, partyDefeatedLog)
+				return res
 			}
-		}
-
-		if livingHeroIdx == -1 {
-			res.DungeonState = "Defeat"
-			res.ActionLogs = append(res.ActionLogs, "💀 THE PARTY HAS BEEN DEFEATED! All heroes have fallen.")
-			return res
+			state.TargetHeroIdx = targetIdx
 		}
 
 		subjectName = activeMonster.Name
@@ -212,7 +225,7 @@ func ExecuteCombatTurnCycle(
 			subjectIcon = "👾"
 		}
 
-		targetHero := &heroes[livingHeroIdx]
+		targetHero := &heroes[state.TargetHeroIdx]
 		targetName = targetHero.Name
 		targetIcon = targetHero.Icon
 		if targetIcon == "" {
@@ -304,7 +317,7 @@ func ExecuteCombatTurnCycle(
 				dodgeStat = targetMon.Sur
 			}
 		} else {
-			targetHero := &heroes[0]
+			targetHero := &heroes[state.TargetHeroIdx]
 			defStat = targetHero.Con
 			if targetHero.Wil > defStat {
 				defStat = targetHero.Wil
@@ -347,7 +360,7 @@ func ExecuteCombatTurnCycle(
 				}
 			}
 		} else {
-			targetHero := &heroes[0]
+			targetHero := &heroes[state.TargetHeroIdx]
 			if state.IsDodge {
 				bestDefStat = targetHero.Dex
 				if targetHero.Sur > bestDefStat {
@@ -423,22 +436,13 @@ func ExecuteCombatTurnCycle(
 					*currentIdx++
 				}
 			} else {
-				livingHeroIdx := -1
-				for i, h := range heroes {
-					if !h.IsDead && h.HP > 0 {
-						livingHeroIdx = i
-						break
-					}
-				}
-				if livingHeroIdx != -1 {
-					targetHero := &heroes[livingHeroIdx]
-					targetHero.HP -= state.Dmg
-					if targetHero.HP <= 0 {
-						targetHero.HP = 0
-						targetHero.IsDead = true
-						targetHero.Status = "Dead"
-						state.TargetSlain = true
-					}
+				targetHero := &heroes[state.TargetHeroIdx]
+				targetHero.HP -= state.Dmg
+				if targetHero.HP <= 0 {
+					targetHero.HP = 0
+					targetHero.IsDead = true
+					targetHero.Status = "Dead"
+					state.TargetSlain = true
 				}
 				res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("⚡ CRITICAL HIT! %s strikes for %d max dmg!", subjectDisp, state.Dmg))
 				if state.TargetSlain {
@@ -477,22 +481,13 @@ func ExecuteCombatTurnCycle(
 					*currentIdx++
 				}
 			} else {
-				livingHeroIdx := -1
-				for i, h := range heroes {
-					if !h.IsDead && h.HP > 0 {
-						livingHeroIdx = i
-						break
-					}
-				}
-				if livingHeroIdx != -1 {
-					targetHero := &heroes[livingHeroIdx]
-					targetHero.HP -= state.Dmg
-					if targetHero.HP <= 0 {
-						targetHero.HP = 0
-						targetHero.IsDead = true
-						targetHero.Status = "Dead"
-						state.TargetSlain = true
-					}
+				targetHero := &heroes[state.TargetHeroIdx]
+				targetHero.HP -= state.Dmg
+				if targetHero.HP <= 0 {
+					targetHero.HP = 0
+					targetHero.IsDead = true
+					targetHero.Status = "Dead"
+					state.TargetSlain = true
 				}
 				res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s hits %s for %d dmg!", subjectDisp, targetDisp, state.Dmg))
 				if state.TargetSlain {
@@ -522,6 +517,7 @@ func ExecuteCombatTurnCycle(
 			res.DungeonState = "Victory"
 		} else if !HasLivingHeroes(heroes) {
 			res.DungeonState = "Defeat"
+			res.ActionLogs = append(res.ActionLogs, partyDefeatedLog)
 		}
 	}
 

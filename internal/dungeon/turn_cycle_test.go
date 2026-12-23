@@ -204,4 +204,72 @@ func TestCriticalHitMissResolution(t *testing.T) {
 	}
 }
 
+// monsterTurn returns a queue holding a single monster attack.
+func monsterTurn() ([]Combatant, []app.Monster) {
+	return []Combatant{{IsHero: false, MonsterIdx: 0, Name: "Goblin"}},
+		[]app.Monster{{Creature: app.Creature{Noun: app.Noun{Name: "Goblin", Icon: "👺"}, HP: 5, MaxHP: 5, Attack: 3}}}
+}
 
+func TestMonsterAttack_DefenderUsesOwnStats(t *testing.T) {
+	heroes := []app.Hero{
+		{Creature: app.Creature{Noun: app.Noun{Name: "Fallen"}, MaxHP: 10}, IsDead: true, Stats: app.Stats{Con: 9}},
+		{Creature: app.Creature{Noun: app.Noun{Name: "Rogue"}, HP: 10, MaxHP: 10}, Stats: app.Stats{Dex: 4}},
+	}
+	queue, monsters := monsterTurn()
+	rng := rand.New(rand.NewSource(1))
+	currentIdx, stepPhase := 0, 0
+	state := TurnCycleState{}
+
+	ExecuteCombatTurnCycle(&queue, &currentIdx, &stepPhase, &state, heroes, &monsters, rng)
+	if state.TargetHeroIdx != 1 {
+		t.Fatalf("expected target hero 1, got %d", state.TargetHeroIdx)
+	}
+
+	// Skip the attack roll so the defense phases always run.
+	stepPhase = 2
+	state.AtkTotal = 10
+	ExecuteCombatTurnCycle(&queue, &currentIdx, &stepPhase, &state, heroes, &monsters, rng)
+	if !state.IsDodge {
+		t.Error("expected the rogue to dodge using their own Dex")
+	}
+	ExecuteCombatTurnCycle(&queue, &currentIdx, &stepPhase, &state, heroes, &monsters, rng)
+	if state.DefStatVal != 4 {
+		t.Errorf("expected defense stat 4, got %d", state.DefStatVal)
+	}
+}
+
+func TestMonsterAttack_AnnouncesSlainHero(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		survivorHP int
+		wantState  string
+	}{
+		{"hero remains", 10, "Fighting"},
+		{"last hero", 0, "Defeat"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			heroes := []app.Hero{
+				{Creature: app.Creature{Noun: app.Noun{Name: "Victim"}, HP: 1, MaxHP: 10}},
+				{Creature: app.Creature{Noun: app.Noun{Name: "Other"}, HP: tc.survivorHP, MaxHP: 10}, IsDead: tc.survivorHP == 0},
+			}
+			queue, monsters := monsterTurn()
+			rng := rand.New(rand.NewSource(1))
+			currentIdx, stepPhase := 0, 4
+			state := TurnCycleState{Dmg: 3}
+
+			ExecuteCombatTurnCycle(&queue, &currentIdx, &stepPhase, &state, heroes, &monsters, rng)
+			res := ExecuteCombatTurnCycle(&queue, &currentIdx, &stepPhase, &state, heroes, &monsters, rng)
+
+			if len(res.ActionLogs) == 0 || !strings.Contains(res.ActionLogs[0], "Victim dies") {
+				t.Errorf("expected death log for Victim, got %v", res.ActionLogs)
+			}
+			if res.DungeonState != tc.wantState {
+				t.Errorf("expected state %q, got %q", tc.wantState, res.DungeonState)
+			}
+			defeatLogged := len(res.ActionLogs) == 2 && res.ActionLogs[1] == "💀 THE PARTY HAS BEEN DEFEATED! All heroes have fallen."
+			if defeatLogged != (tc.wantState == "Defeat") {
+				t.Errorf("unexpected defeat log presence: %v", res.ActionLogs)
+			}
+		})
+	}
+}
