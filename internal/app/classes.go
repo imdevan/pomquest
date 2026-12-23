@@ -26,18 +26,18 @@ func (c ClassArchetype) Icon(mode ...icon.Mode) string {
 // each class has 4 stat points spread over up to 4 stats (preferrably 2, depending on class flavor)
 func ClassCatalog() []ClassArchetype {
 	return []ClassArchetype{
-		{Name: "fighter", HP: 10, Attack: 3, Armor: 2, Stats: Stats{Str: 2, Con: 2}},
-		{Name: "wizard", HP: 6, Attack: 4, Armor: 0, Stats: Stats{Int: 3, Wil: 1}},
-		{Name: "warlock", HP: 7, Attack: 3, Armor: 1, Stats: Stats{Cha: 2, Int: 2}},
-		{Name: "ranger", HP: 8, Attack: 3, Armor: 1, Stats: Stats{Dex: 2, Sur: 2}},
-		{Name: "rogue", HP: 8, Attack: 3, Armor: 0, Stats: Stats{Dex: 3, Luc: 1}},
-		{Name: "cleric", HP: 9, Attack: 2, Armor: 2, Stats: Stats{Wil: 2, Hel: 2}},
-		{Name: "paladin", HP: 10, Attack: 3, Armor: 3, Stats: Stats{Str: 2, Con: 1, Wil: 1}},
-		{Name: "bard", HP: 8, Attack: 2, Armor: 1, Stats: Stats{Cha: 3, Luc: 1}},
-		{Name: "druid", HP: 8, Attack: 2, Armor: 1, Stats: Stats{Sur: 2, Con: 2}},
-		{Name: "barbarian", HP: 12, Attack: 4, Armor: 1, Stats: Stats{Str: 3, Con: 1}},
-		{Name: "monk", HP: 9, Attack: 3, Armor: 1, Stats: Stats{Dex: 2, Wil: 2}},
-		{Name: "guard", HP: 11, Attack: 2, Armor: 4, Stats: Stats{Con: 3, Str: 1}},
+		{Name: "fighter", HP: 20, Attack: 3, Armor: 2, Stats: Stats{Str: 2, Con: 2}},
+		{Name: "wizard", HP: 16, Attack: 4, Armor: 0, Stats: Stats{Int: 3, Wil: 1}},
+		{Name: "warlock", HP: 17, Attack: 3, Armor: 1, Stats: Stats{Cha: 2, Int: 2}},
+		{Name: "ranger", HP: 18, Attack: 3, Armor: 1, Stats: Stats{Dex: 2, Sur: 2}},
+		{Name: "rogue", HP: 18, Attack: 3, Armor: 0, Stats: Stats{Dex: 3, Luc: 1}},
+		{Name: "cleric", HP: 19, Attack: 2, Armor: 2, Stats: Stats{Wil: 2, Hel: 2}},
+		{Name: "paladin", HP: 20, Attack: 3, Armor: 3, Stats: Stats{Str: 2, Con: 1, Wil: 1}},
+		{Name: "bard", HP: 18, Attack: 2, Armor: 1, Stats: Stats{Cha: 3, Luc: 1}},
+		{Name: "druid", HP: 18, Attack: 2, Armor: 1, Stats: Stats{Sur: 2, Con: 2}},
+		{Name: "barbarian", HP: 22, Attack: 4, Armor: 1, Stats: Stats{Str: 3, Con: 1}},
+		{Name: "monk", HP: 19, Attack: 3, Armor: 1, Stats: Stats{Dex: 2, Wil: 2}},
+		{Name: "guard", HP: 21, Attack: 2, Armor: 4, Stats: Stats{Con: 3, Str: 1}},
 	}
 }
 
