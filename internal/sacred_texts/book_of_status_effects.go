@@ -19,6 +19,7 @@ const (
 	StatusEnraged    = "enraged"
 	StatusGuarded    = "guarded"
 	StatusGuarding   = "guarding"
+	StatusHidden     = "hidden"
 )
 
 // StatusDuration says what ends a status effect.
@@ -29,6 +30,8 @@ const (
 	DurationTurns StatusDuration = iota
 	// DurationCombat effects last until combat ends or the guard can't go on.
 	DurationCombat
+	// DurationAttack effects last until the bearer's next attack.
+	DurationAttack
 )
 
 // StatusEffectDef describes what a status effect does to its bearer.
@@ -67,6 +70,8 @@ var statusEffectCatalog = []StatusEffectDef{
 	{Key: StatusEnraged, Name: "enraged", IconKey: icon.KeyStatusEnraged, DamageDealtMult: 2, DamageTakenMult: 1.25, DefenseRollMod: -4},
 	{Key: StatusGuarded, Name: "guarded", IconKey: icon.KeyStatusGuarded, Duration: DurationCombat},
 	{Key: StatusGuarding, Name: "guarding", IconKey: icon.KeyStatusGuarding, Duration: DurationCombat},
+	// Adds the effect's Power to Dex; the attack that ends it is a critical hit.
+	{Key: StatusHidden, Name: "hidden", IconKey: icon.KeyStatusHidden, Duration: DurationAttack},
 }
 
 // StatusEffectCatalog returns every status effect in the book.

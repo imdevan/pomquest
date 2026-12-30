@@ -125,6 +125,7 @@ const (
 	KeyStatusEnraged    IconKey = "status_enraged"
 	KeyStatusGuarded    IconKey = "status_guarded"
 	KeyStatusGuarding   IconKey = "status_guarding"
+	KeyStatusHidden     IconKey = "status_hidden"
 
 	// UI keys
 	KeyPointRight IconKey = "point_right"
@@ -235,6 +236,7 @@ var registry = map[IconKey]IconPair{
 	KeyStatusEnraged:    {NerdFont: "󰇴", Emoji: "😡"},
 	KeyStatusGuarded:    {NerdFont: "󰒙", Emoji: "🔰"},
 	KeyStatusGuarding:   {NerdFont: "󰒘", Emoji: "🛡️"},
+	KeyStatusHidden:     {NerdFont: "󰈉", Emoji: "🥷"},
 
 	KeyPointRight: {NerdFont: "", Emoji: "👉"},
 

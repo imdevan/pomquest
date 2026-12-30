@@ -105,12 +105,14 @@ func breakGuards(heroes []app.Hero) []string {
 	return logs
 }
 
-// EndCombat removes the status effects that only last for one combat.
+// EndCombat removes the status effects that only last for one combat and
+// resets how often abilities were used in it. Cooldowns carry over.
 // Turn-counted effects carry over until they run out.
 func EndCombat(heroes []app.Hero) {
 	for i := range heroes {
 		removeStatus(&heroes[i].Creature, sacred_texts.StatusGuarding)
 		removeStatus(&heroes[i].Creature, sacred_texts.StatusGuarded)
+		heroes[i].Ability.CombatUses = 0
 	}
 }
 
@@ -156,6 +158,9 @@ func effectiveStats(c app.Creature, s app.Stats) app.Stats {
 		s.Per += b.Per
 		s.Hel += b.Hel
 		s.Luc += b.Luc
+		if e.Key == sacred_texts.StatusHidden {
+			s.Dex += e.Power
+		}
 	}
 	return s
 }

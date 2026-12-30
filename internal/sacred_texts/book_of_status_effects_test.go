@@ -9,8 +9,8 @@ import (
 
 func TestStatusEffectCatalog(t *testing.T) {
 	catalog := StatusEffectCatalog()
-	if len(catalog) != 9 {
-		t.Errorf("expected 9 status effects, got %d", len(catalog))
+	if len(catalog) != 10 {
+		t.Errorf("expected 10 status effects, got %d", len(catalog))
 	}
 	seen := map[string]bool{}
 	for _, def := range catalog {

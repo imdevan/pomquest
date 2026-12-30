@@ -35,6 +35,16 @@ type StatusEffect struct {
 	// PartnerIdx is the party index of the other hero in a guard: the guard
 	// for "guarded", the hero being protected for "guarding".
 	PartnerIdx int
+	// Power is the size of effects that scale with level, such as "hidden".
+	Power int
+}
+
+// AbilityUse tracks when a hero can next use their class ability. The
+// abilities are defined in sacred_texts/book_of_abilities.go.
+type AbilityUse struct {
+	Cooldown   int // hero turns left until it is ready
+	CombatUses int
+	QuestUses  int
 }
 
 // Creature represents an entity with combat stats (HP, Attack, Armor).
@@ -58,6 +68,8 @@ type Hero struct {
 	Perk    string `gorm:"size:64"`
 	Status  string `gorm:"size:64;default:'Healthy'"` // Healthy, Tired, Sick, Dysentery, etc.
 	IsDead  bool   `gorm:"default:false"`
+	// Ability is stored as JSON and reset when a new quest starts.
+	Ability AbilityUse `gorm:"serializer:json"`
 	Stats   `gorm:"embedded;embeddedPrefix:stat_"`
 }
 

@@ -32,7 +32,7 @@ const partyDefeatedLog = "💀 THE PARTY HAS BEEN DEFEATED! All heroes have fall
 
 // TurnCycleState tracks sub-phase progress for the active combat turn step.
 type TurnCycleState struct {
-	StepPhase   int // 0: declaration, 1: roll, 2: target_reaction, 3: target_roll, 4: resolution, 5: death_declaration
+	StepPhase   int // 0: declaration, 1: roll, 2: target_reaction, 3: target_roll, 4: resolution, 5: death_declaration, 6: ability
 	AtkD1       int
 	AtkD2       int
 	AtkMod      int
@@ -51,6 +51,11 @@ type TurnCycleState struct {
 	// TargetHeroIdx is the hero a monster is attacking. It is chosen in the
 	// declaration phase and stays fixed until the attack is finished.
 	TargetHeroIdx int
+
+	// AbilityUsed is set once the hero has used their ability this turn.
+	AbilityUsed bool
+	// ExtraAttack is set while the hero has another attack left this turn.
+	ExtraAttack bool
 }
 
 // FormatEntityName prepends the entity icon to its name if not already present.
@@ -223,7 +228,7 @@ func ExecuteCombatTurnCycle(
 			return res
 		}
 
-		targetMon := &(*monsters)[0]
+		targetMon := &(*monsters)[heroTargetIdx(*monsters)]
 		subject, target = &hero.Creature, &targetMon.Creature
 		targetStats = effectiveStats(targetMon.Creature, targetMon.Stats)
 		subjectDisp, targetDisp = heroDisplayName(*hero), monsterDisplayName(*targetMon)
@@ -260,6 +265,24 @@ func ExecuteCombatTurnCycle(
 	// finishTurn ends the subject's turn: status effects tick, guards that can't
 	// go on end, and any death restarts the turn queue.
 	finishTurn := func(targetSlain bool) {
+		if state.ExtraAttack && subject.HP > 0 {
+			if living := livingMonsters(*monsters); len(living) > 0 {
+				if targetSlain {
+					// A death restarts the queue, but this hero's turn comes first.
+					*monsters = living
+					*queue = []Combatant{combatant}
+					*currentIdx = 0
+				}
+				*stepPhase = 0
+				*state = TurnCycleState{AbilityUsed: true}
+				return
+			}
+		}
+
+		if combatant.IsHero && !state.AbilityUsed {
+			ability := &heroes[combatant.HeroIdx].Ability
+			ability.Cooldown = max(0, ability.Cooldown-1)
+		}
 		res.ActionLogs = append(res.ActionLogs, tickStatuses(subject, subjectDisp, rng)...)
 		subjectDied := subject.HP <= 0
 		if subjectDied {
@@ -289,7 +312,19 @@ func ExecuteCombatTurnCycle(
 	}
 
 	switch *stepPhase {
-	case 0: // Declaration phase: subject attacks target
+	case 0: // Declaration phase: subject attacks target, or a hero uses their ability
+		if combatant.IsHero && !state.AbilityUsed {
+			if def, ready := readyAbility(heroes, combatant.HeroIdx, *monsters); ready {
+				res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s uses %s!", subjectDisp, def.Name))
+				state.AbilityUsed = true
+				spendAbility(&heroes[combatant.HeroIdx], def)
+				if def.Key != sacred_texts.AbilityDoubleAttack {
+					*stepPhase = 6
+					return res
+				}
+				state.ExtraAttack = true
+			}
+		}
 		res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s attacks %s", subjectDisp, targetDisp))
 		if guardLog != "" {
 			res.ActionLogs = append(res.ActionLogs, guardLog)
@@ -318,7 +353,15 @@ func ExecuteCombatTurnCycle(
 		}
 		res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s rolls %s = %d %s", subjectDisp, atkExpr, atkTotal, atkIcon))
 
-		if d1 == 1 && d2 == 1 {
+		if combatant.IsHero && HasStatus(*subject, sacred_texts.StatusHidden) {
+			// An attack from hiding always crits, and adds Dex to the damage.
+			dex := effectiveStats(*subject, heroes[combatant.HeroIdx].Stats).Dex
+			removeStatus(subject, sacred_texts.StatusHidden)
+			res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s leaps out of hiding!", subjectDisp))
+			state.IsCritHit = true
+			state.Dmg = subject.Attack*2 + 2 + max(0, dex)
+			*stepPhase = 4
+		} else if d1 == 1 && d2 == 1 {
 			// Critical miss: the recoil lands in the resolution phase
 			state.IsCritMiss = true
 			state.IsMiss = true
@@ -429,6 +472,11 @@ func ExecuteCombatTurnCycle(
 	case 5: // Death announcement phase: optional target is slain
 		res.ActionLogs = append(res.ActionLogs, deathLog(targetDisp))
 		finishTurn(true)
+
+	case 6: // Ability phase: the declared ability takes effect
+		def, _ := sacred_texts.GetClassAbility(heroes[combatant.HeroIdx].Class)
+		res.ActionLogs = append(res.ActionLogs, useAbility(def, heroes, combatant.HeroIdx, *monsters, rng)...)
+		finishTurn(false)
 	}
 
 	return res

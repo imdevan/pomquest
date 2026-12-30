@@ -62,6 +62,8 @@ func TestStatusEffectsSavedWithQuest(t *testing.T) {
 	m := NewModelWithDBPath(domain.DefaultConfig(), dbPath)
 	dungeon.ApplyStatus(&m.partyHeroes[0].Creature, sacred_texts.StatusOnFire, 3)
 	dungeon.StartGuard(m.partyHeroes, 0, 1)
+	m.partyHeroes[0].Ability = app.AbilityUse{Cooldown: 4, QuestUses: 1}
+	m.partyHeroes[1].Statuses = append(m.partyHeroes[1].Statuses, app.StatusEffect{Key: sacred_texts.StatusHidden, Power: 2})
 	m.saveCurrentState()
 	if len(m.partyHeroes[0].Statuses) != 2 {
 		t.Error("expected saving to leave the running quest's effects alone")
@@ -72,17 +74,20 @@ func TestStatusEffectsSavedWithQuest(t *testing.T) {
 	if len(got) != 1 || got[0].Key != sacred_texts.StatusOnFire || got[0].Turns != 3 {
 		t.Errorf("expected only on_fire x3 to be restored, got %+v", got)
 	}
-	if len(resumed.partyHeroes[1].Statuses) != 0 {
-		t.Errorf("expected no restored guard, got %+v", resumed.partyHeroes[1].Statuses)
+	if got := resumed.partyHeroes[1].Statuses; len(got) != 1 || got[0].Key != sacred_texts.StatusHidden || got[0].Power != 2 {
+		t.Errorf("expected hidden but no guard to be restored, got %+v", got)
+	}
+	if got := resumed.partyHeroes[0].Ability; got != (app.AbilityUse{Cooldown: 4, QuestUses: 1}) {
+		t.Errorf("expected the ability cooldown to be restored, got %+v", got)
 	}
 	if want := icon.GetNerdFont(icon.KeyStatusOnFire) + "3"; resumed.Heroes[0].Effects != want {
 		t.Errorf("expected badge %q right after resuming, got %q", want, resumed.Heroes[0].Effects)
 	}
 
-	if err := app.ClearHeroStatusesToPath(dbPath); err != nil {
+	if err := app.ResetHeroesForQuestToPath(dbPath); err != nil {
 		t.Fatalf("clear statuses: %v", err)
 	}
-	if fresh := NewModelWithDBPath(domain.DefaultConfig(), dbPath); len(fresh.partyHeroes[0].Statuses) != 0 {
-		t.Errorf("expected a new quest to start clean, got %+v", fresh.partyHeroes[0].Statuses)
+	if fresh := NewModelWithDBPath(domain.DefaultConfig(), dbPath); len(fresh.partyHeroes[0].Statuses) != 0 || fresh.partyHeroes[0].Ability != (app.AbilityUse{}) {
+		t.Errorf("expected a new quest to start clean, got %+v", fresh.partyHeroes[0])
 	}
 }
