@@ -12,7 +12,7 @@ func TestGenerateRecruit(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
 	for i := 0; i < 50; i++ {
 		h := GenerateRecruit(r)
-		arch := app.GetClassArchetype(h.Class)
+		arch := GetClassArchetype(h.Class)
 		if arch.Name != h.Class {
 			t.Fatalf("unknown class %q", h.Class)
 		}

@@ -9,7 +9,7 @@ import (
 
 // GenerateRecruit rolls a random level 1 hero from the class catalog.
 func GenerateRecruit(r *rand.Rand) app.Hero {
-	catalog := app.ClassCatalog()
+	catalog := ClassCatalog()
 	arch := catalog[r.Intn(len(catalog))]
 	return app.Hero{
 		Creature: app.Creature{

@@ -3,6 +3,8 @@ package sacred_texts
 import (
 	"math/rand"
 	"testing"
+
+	"github.com/pomquest/internal/app"
 )
 
 func TestGenerateMonstersForRoom(t *testing.T) {
@@ -51,6 +53,34 @@ func TestBookOfMonstersCRRules(t *testing.T) {
 			}
 		} else if m.CR < 4 {
 			t.Errorf("monster %s has CR %d, expected CR >= 4 or CR == 1", m.Name, m.CR)
+		}
+	}
+}
+
+func TestGeneratedMonstersKeepTargetPrio(t *testing.T) {
+	want := map[string]string{}
+	for _, tmpl := range BookOfMonsters {
+		want[tmpl.Icon+tmpl.Name] = tmpl.TargetPrio
+	}
+
+	rng := rand.New(rand.NewSource(1))
+	seen := map[string]bool{}
+	for range 500 {
+		// An unknown biome draws from the whole book without renaming monsters.
+		for _, m := range GenerateMonstersForBiomeRoom("", 3, rng, 0) {
+			prio, ok := want[m.Icon+m.Name]
+			if !ok {
+				continue
+			}
+			if m.TargetPrio != prio {
+				t.Errorf("%s: expected target prio %q, got %q", m.Name, prio, m.TargetPrio)
+			}
+			seen[prio] = true
+		}
+	}
+	for _, prio := range []string{app.TargetPrioInt, app.TargetPrioDex, app.TargetPrioLowestHP} {
+		if !seen[prio] {
+			t.Errorf("no generated monster had target prio %q", prio)
 		}
 	}
 }

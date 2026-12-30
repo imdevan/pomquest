@@ -115,15 +115,49 @@ func HasLivingHeroes(heroes []app.Hero) bool {
 	return false
 }
 
+// unexpectedTargetPct is the percent chance that a monster ignores its target
+// priority and attacks a random other living hero.
+const unexpectedTargetPct = 20
+
 // chooseTargetHero returns the index of the hero a monster attacks, or -1 if
-// every hero is dead. Monsters attack the first living hero in party order.
-func chooseTargetHero(heroes []app.Hero) int {
+// every hero is dead. The monster normally attacks the living hero that best
+// matches prio, with ties going to party order.
+func chooseTargetHero(heroes []app.Hero, prio string, rng *rand.Rand) int {
+	preferred := -1
+	var others []int
 	for i, h := range heroes {
-		if !h.IsDead && h.HP > 0 {
-			return i
+		if h.IsDead || h.HP <= 0 {
+			continue
+		}
+		switch {
+		case preferred == -1:
+			preferred = i
+		case targetScore(h, prio) > targetScore(heroes[preferred], prio):
+			others = append(others, preferred)
+			preferred = i
+		default:
+			others = append(others, i)
 		}
 	}
-	return -1
+
+	if len(others) > 0 && rng.Intn(100) < unexpectedTargetPct {
+		return others[rng.Intn(len(others))]
+	}
+	return preferred
+}
+
+// targetScore rates how well a hero matches a target priority; higher is better.
+func targetScore(h app.Hero, prio string) int {
+	switch prio {
+	case app.TargetPrioInt:
+		return h.Int
+	case app.TargetPrioDex:
+		return h.Dex
+	case app.TargetPrioLowestHP:
+		return -h.HP
+	default:
+		return h.Con
+	}
 }
 
 // ExecuteCombatTurnCycle executes a single sub-phase step for the current combatant in the cycle queue.
@@ -210,7 +244,7 @@ func ExecuteCombatTurnCycle(
 		}
 
 		if *stepPhase == 0 {
-			targetIdx := chooseTargetHero(heroes)
+			targetIdx := chooseTargetHero(heroes, activeMonster.TargetPrio, rng)
 			if targetIdx == -1 {
 				res.DungeonState = "Defeat"
 				res.ActionLogs = append(res.ActionLogs, partyDefeatedLog)

@@ -60,6 +60,15 @@ type ClassDef struct {
 	Stats           `gorm:"embedded;embeddedPrefix:base_stat_"`
 }
 
+// Monster target priorities: which hero a monster prefers to attack.
+// An empty or unknown value behaves like TargetPrioTank.
+const (
+	TargetPrioTank     = "tank"      // highest Con
+	TargetPrioInt      = "int"       // highest Int
+	TargetPrioDex      = "dex"       // highest Dex
+	TargetPrioLowestHP = "lowest_hp" // lowest current HP
+)
+
 // Monster represents an enemy encountered on quests.
 type Monster struct {
 	Creature

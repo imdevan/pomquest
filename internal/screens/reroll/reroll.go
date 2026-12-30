@@ -12,7 +12,6 @@ import (
 
 	"github.com/pomquest/internal/adapters/icon"
 	"github.com/pomquest/internal/adapters/mouse"
-	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/sacred_texts"
 	"github.com/pomquest/internal/ui"
@@ -30,7 +29,7 @@ type Model struct {
 	RerollsLeft      int
 	EnteringName     bool
 	NameInput        string
-	SelectedArch     app.ClassArchetype
+	SelectedArch     sacred_texts.ClassArchetype
 	Completed        bool
 	NewHero          ui.HeroCardData
 	Quitted          bool
@@ -63,7 +62,7 @@ func NewModel(cfg domain.Config, targetHeroIdx int) Model {
 }
 
 func (m *Model) generateCards() {
-	catalog := app.ClassCatalog()
+	catalog := sacred_texts.ClassCatalog()
 
 	// Card 0: Random Card with unknown stats
 	m.Cards[0] = ui.HeroCardData{
@@ -118,7 +117,7 @@ func selectCardCmd(index int) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	catalog := app.ClassCatalog()
+	catalog := sacred_texts.ClassCatalog()
 	_ = catalog
 
 	switch msg := msg.(type) {
@@ -264,7 +263,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) selectCard(index int) {
-	catalog := app.ClassCatalog()
+	catalog := sacred_texts.ClassCatalog()
 	m.ActiveIndex = index
 	if index == 0 {
 		rndIdx := m.rng.Intn(len(catalog))
@@ -272,7 +271,7 @@ func (m *Model) selectCard(index int) {
 		m.NameInput = sacred_texts.GenerateCharacterNameWithRand(m.rng)
 	} else {
 		cardClass := m.Cards[index].Class
-		m.SelectedArch = app.GetClassArchetype(cardClass)
+		m.SelectedArch = sacred_texts.GetClassArchetype(cardClass)
 		m.NameInput = m.Cards[index].Name
 	}
 	m.EnteringName = true

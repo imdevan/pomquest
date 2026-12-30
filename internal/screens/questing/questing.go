@@ -120,7 +120,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 	for _, h := range partyHeroes {
 		iconStr := h.Icon
 		if iconStr == "" {
-			iconStr = app.GetClassArchetype(h.Class).Icon(icon.ModeNerdFont)
+			iconStr = sacred_texts.GetClassArchetype(h.Class).Icon(icon.ModeNerdFont)
 		}
 		status := h.Status
 		if status == "" {

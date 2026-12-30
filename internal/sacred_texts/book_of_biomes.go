@@ -221,10 +221,11 @@ func GenerateMonstersForBiomeRoom(biomeID string, crBudget int, r *rand.Rand, ma
 				Attack: tmpl.Attack,
 				Armor:  tmpl.Armor,
 			},
-			XPValue:  tmpl.XPValue,
-			LootGold: tmpl.LootGold,
-			Biome:    biomeID,
-			Stats:    tmpl.Stats,
+			TargetPrio: tmpl.TargetPrio,
+			XPValue:    tmpl.XPValue,
+			LootGold:   tmpl.LootGold,
+			Biome:      biomeID,
+			Stats:      tmpl.Stats,
 		}
 		spawned = append(spawned, monster)
 		currentCR += tmpl.CR

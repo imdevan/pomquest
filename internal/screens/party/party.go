@@ -13,6 +13,7 @@ import (
 	"github.com/pomquest/internal/adapters/mouse"
 	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/domain"
+	"github.com/pomquest/internal/sacred_texts"
 	"github.com/pomquest/internal/ui"
 	"github.com/pomquest/internal/ui/help"
 )
@@ -52,7 +53,7 @@ func NewModel(cfg domain.Config) Model {
 			Attack:        2,
 			Armor:         2,
 			Status:        "Healthy",
-			Icon:          app.GetClassArchetype("fighter").Icon(icon.ModeNerdFont),
+			Icon:          sacred_texts.GetClassArchetype("fighter").Icon(icon.ModeNerdFont),
 			Stats:         app.Stats{Str: 2, Dex: 1, Cha: 0, Sur: 0, Con: 2, Wil: 0, Int: 0, Per: 0, Hel: 2, Luc: 0},
 			ShowFullStats: true,
 		},
@@ -65,7 +66,7 @@ func NewModel(cfg domain.Config) Model {
 			Attack:        3,
 			Armor:         0,
 			Status:        "Healthy",
-			Icon:          app.GetClassArchetype("wizard").Icon(icon.ModeNerdFont),
+			Icon:          sacred_texts.GetClassArchetype("wizard").Icon(icon.ModeNerdFont),
 			Stats:         app.Stats{Str: 0, Dex: 1, Cha: 0, Sur: 0, Con: 0, Wil: 1, Int: 3, Per: 1, Hel: 0, Luc: 1},
 			ShowFullStats: true,
 		},
@@ -78,7 +79,7 @@ func NewModel(cfg domain.Config) Model {
 			Attack:        3,
 			Armor:         0,
 			Status:        "Healthy",
-			Icon:          app.GetClassArchetype("ranger").Icon(icon.ModeNerdFont),
+			Icon:          sacred_texts.GetClassArchetype("ranger").Icon(icon.ModeNerdFont),
 			Stats:         app.Stats{Str: 0, Dex: 1, Cha: 0, Sur: 1, Con: 0, Wil: 0, Int: 0, Per: 1, Hel: 1, Luc: 0},
 			ShowFullStats: true,
 		},
@@ -92,7 +93,7 @@ func NewModel(cfg domain.Config) Model {
 			Armor:         0,
 			Status:        "Dead",
 			IsDead:        true,
-			Icon:          app.GetClassArchetype("rogue").Icon(icon.ModeNerdFont),
+			Icon:          sacred_texts.GetClassArchetype("rogue").Icon(icon.ModeNerdFont),
 			Stats:         app.Stats{Str: 0, Dex: 3, Cha: 1, Sur: 0, Con: 0, Wil: 0, Int: 0, Per: 1, Hel: 0, Luc: 1},
 			ShowFullStats: true,
 		},
@@ -126,7 +127,7 @@ func NewModelFromParty(cfg domain.Config, party app.Party) Model {
 		}
 		iconStr := h.Icon
 		if iconStr == "" {
-			iconStr = app.GetClassArchetype(h.Class).Icon(icon.ModeNerdFont)
+			iconStr = sacred_texts.GetClassArchetype(h.Class).Icon(icon.ModeNerdFont)
 		}
 		heroes = append(heroes, ui.HeroCardData{
 			Name:          h.Name,

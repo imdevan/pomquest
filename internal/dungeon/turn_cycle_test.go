@@ -273,3 +273,59 @@ func TestMonsterAttack_AnnouncesSlainHero(t *testing.T) {
 		})
 	}
 }
+
+func TestChooseTargetHero(t *testing.T) {
+	hero := func(hp int, stats app.Stats) app.Hero {
+		return app.Hero{Creature: app.Creature{HP: hp, MaxHP: 20}, IsDead: hp == 0, Stats: stats}
+	}
+	heroes := []app.Hero{
+		hero(0, app.Stats{Con: 9, Int: 9, Dex: 9}), // dead heroes are never chosen
+		hero(10, app.Stats{Dex: 3}),
+		hero(12, app.Stats{Con: 3}),
+		hero(12, app.Stats{Int: 3}),
+		hero(4, app.Stats{Con: 3}), // ties with hero 2 on Con
+	}
+
+	for _, tc := range []struct {
+		prio string
+		want int
+	}{
+		{app.TargetPrioTank, 2},
+		{"", 2},
+		{app.TargetPrioInt, 3},
+		{app.TargetPrioDex, 1},
+		{app.TargetPrioLowestHP, 4},
+	} {
+		t.Run("prio "+tc.prio, func(t *testing.T) {
+			const rounds = 10000
+			rng := rand.New(rand.NewSource(1))
+			counts := make([]int, len(heroes))
+			for range rounds {
+				counts[chooseTargetHero(heroes, tc.prio, rng)]++
+			}
+
+			if counts[0] != 0 {
+				t.Errorf("dead hero was targeted %d times", counts[0])
+			}
+			unexpectedPct := float64(rounds-counts[tc.want]) * 100 / rounds
+			if unexpectedPct < unexpectedTargetPct-2 || unexpectedPct > unexpectedTargetPct+2 {
+				t.Errorf("expected about %d%% unexpected targets, got %.1f%% (%v)", unexpectedTargetPct, unexpectedPct, counts)
+			}
+			for i := 1; i < len(heroes); i++ {
+				if counts[i] == 0 {
+					t.Errorf("living hero %d was never targeted", i)
+				}
+			}
+		})
+	}
+
+	rng := rand.New(rand.NewSource(1))
+	if got := chooseTargetHero(heroes[:1], app.TargetPrioTank, rng); got != -1 {
+		t.Errorf("expected -1 with no living heroes, got %d", got)
+	}
+	for range 100 {
+		if got := chooseTargetHero(heroes[:2], app.TargetPrioTank, rng); got != 1 {
+			t.Fatalf("expected the only living hero, got %d", got)
+		}
+	}
+}
