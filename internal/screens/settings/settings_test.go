@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,67 +56,85 @@ func TestSettingsScreen_Navigation(t *testing.T) {
 	}
 }
 
-func TestSettingsScreen_SFXToggle1Layer(t *testing.T) {
-	cfg := domain.DefaultConfig()
-	m := newTestModel(t, cfg)
+func pressEnter(m Model) Model {
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	return updated.(Model)
+}
 
-	initialSFX := m.AudioSFXEnabled
-
-	// Press '2' to toggle SFX
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
-	if cmd != nil {
-		updated, _ = updated.(Model).Update(cmd())
+func TestSettingsScreen_NoSoundEffectsOrMusic(t *testing.T) {
+	view := newTestModel(t, domain.DefaultConfig()).View()
+	for _, gone := range []string{"Sound Effects", "Background Music"} {
+		if strings.Contains(view, gone) {
+			t.Errorf("expected %q to be removed, got:\n%s", gone, view)
+		}
 	}
-	m = updated.(Model)
-
-	if m.AudioSFXEnabled == initialSFX {
-		t.Fatalf("expected AudioSFXEnabled to toggle, got %v", m.AudioSFXEnabled)
-	}
-	if !strings.Contains(m.StatusNotice, "Sound Effects") {
-		t.Fatalf("expected StatusNotice to mention Sound Effects, got %q", m.StatusNotice)
-	}
-
-	// Press 's' shortcut key
-	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
-	if cmd != nil {
-		updated, _ = updated.(Model).Update(cmd())
-	}
-	m = updated.(Model)
-
-	if m.AudioSFXEnabled != initialSFX {
-		t.Fatalf("expected AudioSFXEnabled to toggle back, got %v", m.AudioSFXEnabled)
+	for _, want := range []string{"Quest Alarm: Terminal bell", "Rest Alarm: Terminal bell"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("expected %q, got:\n%s", want, view)
+		}
 	}
 }
 
-func TestSettingsScreen_MusicToggle1Layer(t *testing.T) {
+func TestSettingsScreen_PickAlarms(t *testing.T) {
+	root := t.TempDir()
+	sounds := filepath.Join(root, "sounds")
+	if err := os.Mkdir(sounds, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	song := filepath.Join(sounds, "song.mp3")
+	if err := os.WriteFile(song, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	cfg := domain.DefaultConfig()
+	cfg.QuestAlarm = song  // picker opens in sounds/
+	cfg.RestAlarm = sounds // picker opens in root
 	m := newTestModel(t, cfg)
-
-	initialMusic := m.AudioMusicMuted
-
-	// Press '3' to toggle Music
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'3'}})
-	if cmd != nil {
-		updated, _ = updated.(Model).Update(cmd())
-	}
-	m = updated.(Model)
-
-	if m.AudioMusicMuted == initialMusic {
-		t.Fatalf("expected AudioMusicMuted to toggle, got %v", m.AudioMusicMuted)
-	}
-	if !strings.Contains(m.StatusNotice, "Music") {
-		t.Fatalf("expected StatusNotice to mention Music, got %q", m.StatusNotice)
+	saved := map[string]string{}
+	m.SaveSetting = func(key, value string) error {
+		saved[key] = value
+		return nil
 	}
 
-	// Press 'm' shortcut key
-	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
-	if cmd != nil {
-		updated, _ = updated.(Model).Update(cmd())
+	// Clear, then cancel, then choose: a file for quests, a folder for rests.
+	m = pressKey(pressKey(m, '2'), 'x')
+	if m.State != StateMain || m.QuestAlarm != "" {
+		t.Fatalf("expected quest alarm cleared, got state %v, %q", m.State, m.QuestAlarm)
 	}
-	m = updated.(Model)
+	m.QuestAlarm = song
+	m = pressKey(m, 'a')
+	if m.State != StatePickSound || !strings.Contains(m.View(), "song.mp3") {
+		t.Fatalf("expected the picker, got:\n%s", m.View())
+	}
+	m = pressKey(m, 'q')
+	if m.State != StateMain || m.Quitted || m.QuestAlarm != song {
+		t.Fatal("expected q to cancel the picker and keep the alarm")
+	}
+	m = pressEnter(pressKey(m, '2'))
+	if m.QuestAlarm != song || saved["quest_alarm"] != song {
+		t.Fatalf("quest alarm %q, saved %v", m.QuestAlarm, saved)
+	}
+	m = pressEnter(pressKey(m, '3'))
+	if m.RestAlarm != sounds || saved["rest_alarm"] != sounds {
+		t.Fatalf("rest alarm %q, saved %v", m.RestAlarm, saved)
+	}
+	view := m.View()
+	if !strings.Contains(view, "Quest Alarm: song.mp3") || !strings.Contains(view, "Rest Alarm: sounds (random)") {
+		t.Fatalf("expected menu to show the alarms, got:\n%s", view)
+	}
+}
 
-	if m.AudioMusicMuted != initialMusic {
-		t.Fatalf("expected AudioMusicMuted to toggle back, got %v", m.AudioMusicMuted)
+func TestSettingsScreen_AlarmSaveFailureKeepsOldValue(t *testing.T) {
+	cfg := domain.DefaultConfig()
+	cfg.QuestAlarm = filepath.Join(t.TempDir(), "gone.mp3")
+	m := newTestModel(t, cfg)
+	m.SaveSetting = func(string, string) error { return errors.New("read-only") }
+	m = pressKey(pressKey(m, '2'), 'x')
+	if m.QuestAlarm != cfg.QuestAlarm || !strings.Contains(m.StatusNotice, "read-only") {
+		t.Fatalf("got %q, notice %q", m.QuestAlarm, m.StatusNotice)
+	}
+	if !strings.Contains(m.View(), "gone.mp3 (missing)") {
+		t.Fatalf("expected a missing marker, got:\n%s", m.View())
 	}
 }
 
@@ -248,8 +268,8 @@ func TestSettingsScreen_MenuCardStyleAndFocusedState(t *testing.T) {
 	if mFinal.FocusedIndex != -1 {
 		t.Errorf("expected FocusedIndex reset to -1, got %d", mFinal.FocusedIndex)
 	}
-	if mFinal.Selected != ChoiceSFX {
-		t.Errorf("expected ChoiceSFX after transition, got %v", mFinal.Selected)
+	if mFinal.Selected != ChoiceQuestAlarm {
+		t.Errorf("expected ChoiceQuestAlarm after transition, got %v", mFinal.Selected)
 	}
 }
 

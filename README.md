@@ -278,6 +278,9 @@ Configuration is stored at `$XDG_CONFIG_HOME/go-cli-template/config.toml` (typic
 | `update_tmux_window` | bool | `true` | Rename the current tmux window to the quest clock while questing (restored on exit) |
 | `tmux_progress_bar` | bool | `true` | Prefix the tmux window name with a Nerd Font moon phase that fills as the quest progresses |
 | `tmux_inverted` | bool | `false` | Wane the moon (full → new) instead of waxing |
+| `alarm` | bool | `true` | Play an alarm when a quest or rest ends (any key silences it) |
+| `quest_alarm` | string | `""` | Sound for the end of a quest: a file, or a folder to pick a random sound from. Plays via `mpv`, `ffplay`, `paplay`, `afplay`, `play` or `aplay`; empty or unplayable rings the terminal bell. Also set from the settings screen |
+| `rest_alarm` | string | `""` | Same, for the end of a rest (saved, but not played until the rest cycle exists) |
 | `list_spacing` | string | `space` | List density: `compact` (title only), `tight` (title + description), `space` (with margins) |
 | `headings` | string | `15` | Heading color |
 | `primary` | string | `02` | Primary accent color |

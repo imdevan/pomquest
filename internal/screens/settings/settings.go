@@ -2,17 +2,22 @@ package settings
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/pomquest/internal/adapters/alarm"
 	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/ui"
 	"github.com/pomquest/internal/ui/help"
+	"github.com/pomquest/internal/ui/soundpicker"
 )
 
 // ViewState tracks which sub-view is active on the Settings screen.
@@ -21,6 +26,7 @@ type ViewState int
 const (
 	StateMain ViewState = iota
 	StateConfirmReset
+	StatePickSound
 )
 
 // Choice represents an item selected on the settings menu.
@@ -28,8 +34,8 @@ type Choice int
 
 const (
 	ChoiceReset Choice = iota
-	ChoiceSFX
-	ChoiceMusic
+	ChoiceQuestAlarm
+	ChoiceRestAlarm
 	ChoicePartySize
 	ChoiceCredits
 	ChoiceBack
@@ -41,23 +47,32 @@ type settingsSelectMsg struct {
 
 // Model represents the Settings UI screen.
 type Model struct {
-	Theme           ui.Theme
-	Responsive      *ui.ResponsiveManager
-	DBPath          string
-	Choices         []string
-	Cursor          int
-	FocusedIndex    int
-	Selected        Choice
-	State           ViewState
-	ConfirmReset    ui.ConfirmationModel
-	AudioSFXEnabled bool
-	AudioMusicMuted bool
-	PartySize       int
-	StatusNotice    string
-	Quitted         bool
-	Width           int
-	Height          int
-	Help            help.Model
+	Theme        ui.Theme
+	Responsive   *ui.ResponsiveManager
+	DBPath       string
+	Choices      []string
+	Cursor       int
+	FocusedIndex int
+	Selected     Choice
+	State        ViewState
+	ConfirmReset ui.ConfirmationModel
+	// AlarmEnabled mirrors the alarm config option.
+	AlarmEnabled bool
+	// QuestAlarm and RestAlarm are a sound file or folder ("" = terminal bell).
+	QuestAlarm string
+	RestAlarm  string
+	// SaveSetting writes a setting to the config file. nil keeps changes in
+	// memory only.
+	SaveSetting func(key, value string) error
+	// Picker chooses the sound for the PickingFor alarm in StatePickSound.
+	Picker       soundpicker.Model
+	PickingFor   Choice
+	PartySize    int
+	StatusNotice string
+	Quitted      bool
+	Width        int
+	Height       int
+	Help         help.Model
 }
 
 // NewModel initializes the Settings screen with default options.
@@ -69,19 +84,20 @@ func NewModel(cfg domain.Config) Model {
 func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 	theme := ui.ThemeFromConfig(cfg)
 	m := Model{
-		Theme:           theme,
-		Responsive:      ui.NewResponsiveManager(80),
-		DBPath:          dbPath,
-		Cursor:          0,
-		FocusedIndex:    -1,
-		Selected:        -1,
-		State:           StateMain,
-		ConfirmReset:    ui.NewConfirmationModel("Reset Game Data?", "Are you sure you want to reset all game data and auto-migrate the database?", theme).WithBorderless(true),
-		AudioSFXEnabled: true,
-		AudioMusicMuted: true,
-		PartySize:       app.PartySizeMin,
-		Width:           80,
-		Height:          24,
+		Theme:        theme,
+		Responsive:   ui.NewResponsiveManager(80),
+		DBPath:       dbPath,
+		Cursor:       0,
+		FocusedIndex: -1,
+		Selected:     -1,
+		State:        StateMain,
+		ConfirmReset: ui.NewConfirmationModel("Reset Game Data?", "Are you sure you want to reset all game data and auto-migrate the database?", theme).WithBorderless(true),
+		AlarmEnabled: cfg.Alarm,
+		QuestAlarm:   cfg.QuestAlarm,
+		RestAlarm:    cfg.RestAlarm,
+		PartySize:    app.PartySizeMin,
+		Width:        80,
+		Height:       24,
 	}
 	m.loadPartySize()
 	m.updateChoices()
@@ -91,8 +107,8 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 func (m *Model) updateChoices() {
 	m.Choices = []string{
 		"1. ♻  Reset Game Data (SQL DB)",
-		fmt.Sprintf("2. 🔊 Sound Effects: %s", sfxStatus(m.AudioSFXEnabled)),
-		fmt.Sprintf("3. 🎵 Background Music: %s", musicStatus(m.AudioMusicMuted)),
+		fmt.Sprintf("2. 🔔 Quest Alarm: %s", m.alarmStatus(m.QuestAlarm)),
+		fmt.Sprintf("3. 💤 Rest Alarm: %s", m.alarmStatus(m.RestAlarm)),
 		fmt.Sprintf("4. 👥 Party Size: %s", partySizeStatus(m.PartySize)),
 		"5. 📜 Credits & License",
 		"6. ⬅  Back to Hearth",
@@ -132,6 +148,9 @@ func (m *Model) SetDimensions(width, height int) {
 	if m.Responsive != nil {
 		m.Responsive.SetWidth(width)
 	}
+	if m.State == StatePickSound {
+		m.Picker.SetSize(width, height)
+	}
 }
 
 // Init clears the screen when entering the settings view.
@@ -148,9 +167,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.Width = msg.Width
-		m.Height = msg.Height
-		m.Responsive.SetWidth(msg.Width)
+		m.SetDimensions(msg.Width, msg.Height)
 		return m, nil
 	case settingsSelectMsg:
 		m.FocusedIndex = -1
@@ -162,6 +179,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateMain(msg)
 	case StateConfirmReset:
 		return m.updateConfirmReset(msg)
+	case StatePickSound:
+		return m.updatePickSound(msg)
 	}
 
 	return m, nil
@@ -210,12 +229,12 @@ func (m Model) updateMain(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "1", "r":
 			m.Cursor = 0
 			return m.triggerChoiceSelection(ChoiceReset)
-		case "2", "s":
+		case "2", "a":
 			m.Cursor = 1
-			return m.triggerChoiceSelection(ChoiceSFX)
-		case "3", "m":
+			return m.triggerChoiceSelection(ChoiceQuestAlarm)
+		case "3", "z":
 			m.Cursor = 2
-			return m.triggerChoiceSelection(ChoiceMusic)
+			return m.triggerChoiceSelection(ChoiceRestAlarm)
 		case "4", "p":
 			m.Cursor = 3
 			return m.triggerChoiceSelection(ChoicePartySize)
@@ -261,14 +280,10 @@ func (m Model) handleChoiceSelection(choice Choice) (tea.Model, tea.Cmd) {
 			"Are you sure you want to reset all game data and auto-migrate the database?",
 			m.Theme,
 		).WithBorderless(true)
-	case ChoiceSFX:
-		m.AudioSFXEnabled = !m.AudioSFXEnabled
-		m.StatusNotice = fmt.Sprintf("🔊 Sound Effects: %s", sfxStatus(m.AudioSFXEnabled))
-		m.updateChoices()
-	case ChoiceMusic:
-		m.AudioMusicMuted = !m.AudioMusicMuted
-		m.StatusNotice = fmt.Sprintf("🎵 Background Music: %s", musicStatus(m.AudioMusicMuted))
-		m.updateChoices()
+	case ChoiceQuestAlarm:
+		m.openPicker(choice, m.QuestAlarm)
+	case ChoiceRestAlarm:
+		m.openPicker(choice, m.RestAlarm)
 	case ChoicePartySize:
 		m.setPartySize(m.PartySize + 1)
 	case ChoiceCredits:
@@ -306,11 +321,74 @@ func (m Model) updateConfirmReset(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func sfxStatus(enabled bool) string {
-	if enabled {
-		return "Enabled"
+// alarmName returns the display name of an alarm choice.
+func alarmName(choice Choice) string {
+	if choice == ChoiceRestAlarm {
+		return "Rest Alarm"
 	}
-	return "Disabled"
+	return "Quest Alarm"
+}
+
+func (m *Model) openPicker(choice Choice, current string) {
+	m.State = StatePickSound
+	m.StatusNotice = ""
+	m.PickingFor = choice
+	m.Picker = soundpicker.New(m.Theme, alarmName(choice)+": choose a sound file or folder", current)
+	m.Picker.SetSize(m.Width, m.Height)
+}
+
+func (m Model) updatePickSound(msg tea.Msg) (tea.Model, tea.Cmd) {
+	keyMsg, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return m, nil
+	}
+	var action soundpicker.Action
+	m.Picker, action = m.Picker.Update(keyMsg)
+	switch action {
+	case soundpicker.ActionSelect:
+		m.setAlarm(m.PickingFor, m.Picker.Path)
+		m.State = StateMain
+	case soundpicker.ActionClear:
+		m.setAlarm(m.PickingFor, "")
+		m.State = StateMain
+	case soundpicker.ActionCancel:
+		m.State = StateMain
+	}
+	return m, nil
+}
+
+// setAlarm stores the sound for an alarm in the config file and the menu.
+func (m *Model) setAlarm(choice Choice, path string) {
+	setting, field := "quest_alarm", &m.QuestAlarm
+	if choice == ChoiceRestAlarm {
+		setting, field = "rest_alarm", &m.RestAlarm
+	}
+	if m.SaveSetting != nil {
+		if err := m.SaveSetting(setting, path); err != nil {
+			m.StatusNotice = ansi.Truncate(fmt.Sprintf("❌ Failed to save alarm: %v", err), max(m.Width-4, 20), "…")
+			return
+		}
+	}
+	*field = path
+	m.StatusNotice = fmt.Sprintf("🔔 %s: %s", alarmName(choice), m.alarmStatus(path))
+	m.updateChoices()
+}
+
+// alarmStatus describes an alarm setting for the menu.
+func (m Model) alarmStatus(setting string) string {
+	status := "Terminal bell"
+	if path := alarm.ExpandPath(setting); path != "" {
+		status = ansi.Truncate(filepath.Base(path), 28, "…")
+		if info, err := os.Stat(path); err != nil {
+			status += " (missing)"
+		} else if info.IsDir() {
+			status += " (random)"
+		}
+	}
+	if !m.AlarmEnabled {
+		status += " [alarms off]"
+	}
+	return status
 }
 
 func partySizeStatus(size int) string {
@@ -318,13 +396,6 @@ func partySizeStatus(size int) string {
 		return "1 hero"
 	}
 	return fmt.Sprintf("%d heroes", size)
-}
-
-func musicStatus(muted bool) string {
-	if muted {
-		return "Muted"
-	}
-	return "Playing"
 }
 
 // HelpKeys lists every keybinding for the current sub-view, shown in the "?" popup.
@@ -337,13 +408,16 @@ func (m Model) HelpKeys() []key.Binding {
 			help.Bind("enter", "confirm choice"),
 		}
 	}
+	if m.State == StatePickSound {
+		return m.Picker.HelpKeys()
+	}
 	return []key.Binding{
 		help.Bind("↑/↓ k/j", "navigate"),
 		help.Bind("enter/space", "select"),
 		help.Bind("1-6", "quick select"),
 		help.Bind("r", "reset database"),
-		help.Bind("s", "toggle sound effects"),
-		help.Bind("m", "toggle music"),
+		help.Bind("a", "choose quest alarm"),
+		help.Bind("z", "choose rest alarm"),
 		help.Bind("p", "cycle party size (1-4)"),
 		help.Bind("←/→ h/l", "change party size"),
 		help.Bind("c", "credits"),
@@ -394,10 +468,14 @@ func (m Model) view() string {
 
 	helpHint := m.Help.WithTheme(m.Theme).Hint()
 
-	if m.State == StateConfirmReset {
+	if m.State == StateConfirmReset || m.State == StatePickSound {
+		body := m.ConfirmReset.View()
+		if m.State == StatePickSound {
+			body = m.Picker.View()
+		}
 		var sb strings.Builder
 		sb.WriteString(headerComp.View())
-		sb.WriteString(m.ConfirmReset.View() + "\n")
+		sb.WriteString(body + "\n")
 		sb.WriteString(helpHint)
 
 		contentStyle := lipgloss.NewStyle().Align(lipgloss.Left)
@@ -429,6 +507,10 @@ func (m Model) view() string {
 	}
 
 	menuWidth := maxOtherWidth
+	// Fit the longest label on one line: 4 columns of padding, 2 of border.
+	for _, choice := range m.Choices {
+		menuWidth = max(menuWidth, lipgloss.Width(choice)+6)
+	}
 	if m.Width > 0 && m.Width-4 < menuWidth {
 		menuWidth = m.Width - 4
 	}

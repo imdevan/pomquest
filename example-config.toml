@@ -13,6 +13,16 @@ tmux_progress_bar = true
 # Wane the moon from full to new instead of waxing
 tmux_inverted = false
 
+# Alarm
+# Play an alarm when a quest or rest ends (any key silences it)
+alarm = true
+# Sound file, or a folder to pick a random sound from. Empty rings the terminal
+# bell. Both can also be chosen on the settings screen.
+# quest_alarm = "~/Music/alarms/"
+quest_alarm = ""
+# The rest cycle is not implemented yet, so rest_alarm does not play for now.
+rest_alarm = ""
+
 # UI
 # list_spacing options: compact (title only), tight (title + description, no margin), space (default, with spacing)
 list_spacing = "space"

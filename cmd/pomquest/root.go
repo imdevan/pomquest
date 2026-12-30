@@ -111,6 +111,9 @@ func runInteractive(cmd *cobra.Command, opts *rootOptions, args []string) error 
 
 	mouse.InitManager()
 	model := newAppModel(cfg)
+	model.saveSetting = func(key, value string) error {
+		return manager.SaveString(opts.configPath, key, value)
+	}
 	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus(), tea.WithoutSignalHandler())
 	finalModel, err := p.Run()
 	if err != nil {
@@ -118,6 +121,7 @@ func runInteractive(cmd *cobra.Command, opts *rootOptions, args []string) error 
 	}
 
 	if app, ok := finalModel.(appModel); ok {
+		app.questing.StopAlarm()
 		app.questing.RestoreTmuxWindow()
 		if app.exitMessage != "" {
 			fmt.Println(app.exitMessage)
@@ -141,7 +145,10 @@ const (
 )
 
 type appModel struct {
-	cfg         domain.Config
+	cfg domain.Config
+	// saveSetting writes a setting to the config file. nil keeps changes in
+	// memory only.
+	saveSetting func(key, value string) error
 	dbPath      string
 	state       screenState
 	dashboard   dashboard.Model
@@ -336,6 +343,7 @@ func (m appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				case dashboard.ChoiceSettings:
 					m.state = screenSettings
 					m.settings = settings.NewModelWithDBPath(m.cfg, m.dbPath)
+					m.settings.SaveSetting = m.saveSetting
 					m.settings.SetDimensions(m.width, m.height)
 					return m, m.settings.Init()
 				case dashboard.ChoiceQuit:
@@ -447,6 +455,8 @@ func (m appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		newS, cmd := m.settings.Update(msg)
 		if sModel, ok := newS.(settings.Model); ok {
 			m.settings = sModel
+			m.cfg.QuestAlarm = sModel.QuestAlarm
+			m.cfg.RestAlarm = sModel.RestAlarm
 			if sModel.Quitted {
 				return m.returnToDashboard()
 			}

@@ -331,3 +331,32 @@ func TestAppModel_TmuxWindowFocusKeepsRendering(t *testing.T) {
 		t.Fatal("expected a stale poll not to unfocus the app")
 	}
 }
+
+func TestAppModel_AlarmChosenInSettingsReachesQuest(t *testing.T) {
+	cfg := domain.DefaultConfig()
+	cfg.QuestAlarm = "/old.mp3"
+	am := newAppModelWithDB(cfg, filepath.Join(t.TempDir(), "alarm.db"))
+	saved := map[string]string{}
+	am.saveSetting = func(key, value string) error {
+		saved[key] = value
+		return nil
+	}
+
+	press := func(r rune) {
+		updated, cmd := am.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		am = updated.(appModel)
+		if cmd != nil {
+			updated, _ = am.Update(cmd())
+			am = updated.(appModel)
+		}
+	}
+	press('3') // settings
+	press('2') // quest alarm
+	press('x') // terminal bell
+	if am.state != screenSettings || am.cfg.QuestAlarm != "" {
+		t.Fatalf("state %v, quest alarm %q", am.state, am.cfg.QuestAlarm)
+	}
+	if v, ok := saved["quest_alarm"]; !ok || v != "" {
+		t.Fatalf("expected the choice to be saved, got %v", saved)
+	}
+}

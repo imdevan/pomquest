@@ -102,6 +102,9 @@ type partialConfig struct {
 	UpdateTmuxWindow     *bool   `toml:"update_tmux_window"`
 	TmuxProgressBar      *bool   `toml:"tmux_progress_bar"`
 	TmuxInverted         *bool   `toml:"tmux_inverted"`
+	Alarm                *bool   `toml:"alarm"`
+	QuestAlarm           *string `toml:"quest_alarm"`
+	RestAlarm            *string `toml:"rest_alarm"`
 }
 
 func readConfig(path string) (*partialConfig, error) {
@@ -170,6 +173,15 @@ func applyPartial(config *domain.Config, partial *partialConfig) {
 	}
 	if partial.TmuxInverted != nil {
 		config.TmuxInverted = *partial.TmuxInverted
+	}
+	if partial.Alarm != nil {
+		config.Alarm = *partial.Alarm
+	}
+	if partial.QuestAlarm != nil {
+		config.QuestAlarm = *partial.QuestAlarm
+	}
+	if partial.RestAlarm != nil {
+		config.RestAlarm = *partial.RestAlarm
 	}
 }
 

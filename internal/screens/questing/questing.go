@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/pomquest/internal/adapters/alarm"
 	"github.com/pomquest/internal/adapters/icon"
 	"github.com/pomquest/internal/adapters/mouse"
 	"github.com/pomquest/internal/adapters/tmux"
@@ -92,7 +93,10 @@ type Model struct {
 	// Unfocused is set while the terminal has lost focus. The typewriter and
 	// dice animations then finish at once instead of animating unseen, so
 	// the quest (whose timer waits on typing) keeps its pace.
-	Unfocused bool
+	Unfocused    bool
+	alarmEnabled bool
+	alarmSound   string
+	alarm        *alarm.Player
 }
 
 // NewModel initializes the questing screen using default DB path.
@@ -302,6 +306,9 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		m.tmuxInverted = cfg.TmuxInverted
 	}
 
+	m.alarmEnabled = cfg.Alarm
+	m.alarmSound = cfg.QuestAlarm
+
 	if cfg.CharDelay > 0 && len(logs) > 0 {
 		m.activeAction = logs[len(logs)-1]
 		m.activeCharIdx = 1
@@ -335,6 +342,15 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Any key silences a ringing alarm and does nothing else, except the quit
+	// keys, which also quit. This comes before the popups so it always works.
+	if k, ok := msg.(tea.KeyMsg); ok && m.AlarmRinging() {
+		m.StopAlarm()
+		if s := k.String(); s != "q" && s != "ctrl+c" {
+			return m, nil
+		}
+	}
+
 	var handled bool
 	if m.Help, handled = m.Help.Update(msg); handled {
 		return m, nil
@@ -494,13 +510,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.AutoTickCounter%30 == 0 || m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
 				m.saveCurrentState()
 			}
-			return m, tea.Batch(cmd, m.tmuxCmd(), tea.Tick(time.Second, func(t time.Time) tea.Msg {
+			var alarmCmd tea.Cmd
+			if m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
+				alarmCmd = m.ringAlarm()
+			}
+			return m, tea.Batch(cmd, alarmCmd, m.tmuxCmd(), tea.Tick(time.Second, func(t time.Time) tea.Msg {
 				return tickMsg(t)
 			}))
 		}
 		return m, tea.Tick(time.Second, func(t time.Time) tea.Msg {
 			return tickMsg(t)
 		})
+
+	case alarmDoneMsg:
+		if m.alarm == msg.player {
+			m.alarm = nil
+		}
+		return m, nil
 
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -568,6 +594,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // quit saves the quest and exits the questing screen.
 func (m *Model) quit() tea.Cmd {
 	m.saveCurrentState()
+	m.StopAlarm()
 	m.RestoreTmuxWindow()
 	m.Quitted = true
 	return tea.Batch(tea.ClearScreen, tea.Quit)
@@ -615,6 +642,36 @@ func (m Model) tmuxCmd() tea.Cmd {
 		_ = adapter.RenameWindow(name)
 		return nil
 	}
+}
+
+// startAlarm is replaced in tests so they stay silent.
+var startAlarm = alarm.Start
+
+// alarmDoneMsg reports that an alarm finished playing on its own.
+type alarmDoneMsg struct{ player *alarm.Player }
+
+// ringAlarm starts the quest alarm if alarms are on, and returns a command
+// that reports when it finishes.
+func (m *Model) ringAlarm() tea.Cmd {
+	if !m.alarmEnabled {
+		return nil
+	}
+	m.StopAlarm()
+	p := startAlarm(m.alarmSound)
+	m.alarm = p
+	return func() tea.Msg {
+		<-p.Done()
+		return alarmDoneMsg{player: p}
+	}
+}
+
+// AlarmRinging reports whether the quest alarm is playing.
+func (m Model) AlarmRinging() bool { return m.alarm != nil }
+
+// StopAlarm silences the quest alarm if it is playing.
+func (m *Model) StopAlarm() {
+	m.alarm.Stop()
+	m.alarm = nil
 }
 
 // RestoreTmuxWindow resets the tmux window name to its original value.
@@ -1124,7 +1181,10 @@ func (m Model) view() string {
 	progressComp := NewTimerComponent(m.Theme, m.ProgressData, containerWidth, m.Responsive)
 
 	questSummary := progressComp.View()
-	if helpView := m.Help.WithTheme(m.Theme).Hint(); helpView != "" {
+	if m.AlarmRinging() {
+		questSummary += "\n" + lipgloss.NewStyle().Foreground(m.Theme.TextHighlight).MarginTop(1).
+			Render("🔔 press any key to silence")
+	} else if helpView := m.Help.WithTheme(m.Theme).Hint(); helpView != "" {
 		questSummary = questSummary + "\n" + helpView
 	}
 

@@ -25,6 +25,12 @@ type Config struct {
 	UpdateTmuxWindow     bool   `toml:"update_tmux_window"`
 	TmuxProgressBar      bool   `toml:"tmux_progress_bar"`
 	TmuxInverted         bool   `toml:"tmux_inverted"`
+	// Alarm turns the quest and rest alarms on or off.
+	Alarm bool `toml:"alarm"`
+	// QuestAlarm and RestAlarm are a sound file, or a folder to pick a random
+	// sound from. Empty rings the terminal bell.
+	QuestAlarm string `toml:"quest_alarm"`
+	RestAlarm  string `toml:"rest_alarm"`
 }
 
 // DefaultConfig returns the default configuration values.
@@ -48,6 +54,7 @@ func DefaultConfig() Config {
 		UpdateTmuxWindow:     true,
 		TmuxProgressBar:      true,
 		TmuxInverted:         false,
+		Alarm:                true,
 	}
 }
 
