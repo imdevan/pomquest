@@ -115,6 +115,17 @@ const (
 	KeyBiomeIsland    IconKey = "biome_island"
 	KeyBiomeDesert    IconKey = "biome_desert"
 
+	// Status effect keys
+	KeyStatusOnFire     IconKey = "status_on_fire"
+	KeyStatusMarked     IconKey = "status_marked"
+	KeyStatusMockery    IconKey = "status_mockery"
+	KeyStatusVulnerable IconKey = "status_vulnerable"
+	KeyStatusInspired   IconKey = "status_inspired"
+	KeyStatusHarmony    IconKey = "status_harmony"
+	KeyStatusEnraged    IconKey = "status_enraged"
+	KeyStatusGuarded    IconKey = "status_guarded"
+	KeyStatusGuarding   IconKey = "status_guarding"
+
 	// UI keys
 	KeyPointRight IconKey = "point_right"
 )
@@ -214,6 +225,16 @@ var registry = map[IconKey]IconPair{
 	KeyBiomeMountains: {NerdFont: "🏔️", Emoji: "🏔️"},
 	KeyBiomeIsland:    {NerdFont: "🏝️", Emoji: "🏝️"},
 	KeyBiomeDesert:    {NerdFont: "🏜️", Emoji: "🏜️"},
+
+	KeyStatusOnFire:     {NerdFont: "󰈸", Emoji: "🔥"},
+	KeyStatusMarked:     {NerdFont: "󰓾", Emoji: "🎯"},
+	KeyStatusMockery:    {NerdFont: "󰇸", Emoji: "🤡"},
+	KeyStatusVulnerable: {NerdFont: "󰋔", Emoji: "💔"},
+	KeyStatusInspired:   {NerdFont: "󰓎", Emoji: "🌟"},
+	KeyStatusHarmony:    {NerdFont: "󰚀", Emoji: "☯️"},
+	KeyStatusEnraged:    {NerdFont: "󰇴", Emoji: "😡"},
+	KeyStatusGuarded:    {NerdFont: "󰒙", Emoji: "🔰"},
+	KeyStatusGuarding:   {NerdFont: "󰒘", Emoji: "🛡️"},
 
 	KeyPointRight: {NerdFont: "", Emoji: "👉"},
 

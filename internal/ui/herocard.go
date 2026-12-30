@@ -40,6 +40,7 @@ type HeroCardData struct {
 	Attack         int
 	Armor          int
 	Status         string
+	Effects        string // status effect badges, separated by spaces
 	Icon           string
 	IsActive          bool
 	IsActiveFocused   bool
@@ -161,7 +162,9 @@ func (c HeroCardComponent) View() string {
 
 	// Line 3: Status effects line (line above hp / atk / def row)
 	line3 := ""
-	if c.DataModel.Status != "" && c.DataModel.Status != "Healthy" {
+	if c.DataModel.Effects != "" && !c.DataModel.IsDead {
+		line3 = statusStyle.Render(fitBadges(c.DataModel.Effects, innerWidth))
+	} else if c.DataModel.Status != "" && c.DataModel.Status != "Healthy" {
 		statusText := c.DataModel.Status
 		if isMD && len(statusText) > innerWidth {
 			statusText = statusText[:innerWidth]
@@ -239,6 +242,19 @@ func (c HeroCardComponent) View() string {
 
 	// Standard non-active card: default position (2 leading newlines, 1 trailing newline: 2 + H + 1 = H + 3 lines)
 	return "\n\n" + frontCard + "\n"
+}
+
+// fitBadges keeps as many whole badges as fit in width.
+func fitBadges(badges string, width int) string {
+	line := ""
+	for _, badge := range strings.Fields(badges) {
+		next := strings.TrimSpace(line + " " + badge)
+		if lipgloss.Width(next) > width {
+			break
+		}
+		line = next
+	}
+	return line
 }
 
 func spaceBetween(left, right string, width int) string {

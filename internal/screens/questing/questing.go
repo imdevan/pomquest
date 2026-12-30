@@ -623,6 +623,8 @@ func (m *Model) restart() tea.Cmd {
 	for i := range m.Heroes {
 		m.Heroes[i].IsActive = false
 	}
+	dungeon.EndCombat(m.partyHeroes)
+	m.refreshStatusBadges()
 	m.clearAllHeroAnimations()
 	cmd := m.appendActionLog(fmt.Sprintf("🔄 The Party regroups and re-enters %s...", m.ProgressData.Destination))
 	m.saveCurrentState()
@@ -709,6 +711,15 @@ func isPacingDot(msg string) bool {
 	return trimmed == "." || trimmed == ". ." || trimmed == ". . ."
 }
 
+// refreshStatusBadges copies the party's status effects onto the hero cards.
+func (m *Model) refreshStatusBadges() {
+	for i, h := range m.partyHeroes {
+		if i < len(m.Heroes) {
+			m.Heroes[i].Effects = sacred_texts.StatusBadges(h.Statuses)
+		}
+	}
+}
+
 func (m *Model) clearAllHeroAnimations() {
 	for i := range m.Heroes {
 		m.Heroes[i].AnimState = ui.HeroAnimationState{Type: ui.AnimNone}
@@ -756,6 +767,16 @@ func (m *Model) triggerAnimationFromLog(log string) {
 						Icon:       enemyIcon,
 					})
 				}
+			}
+		}
+	} else if strings.Contains(cleanLog, " burns for ") {
+		for i, h := range m.Heroes {
+			if strings.Contains(cleanLog, h.Name) {
+				m.triggerHeroAnimation(i, ui.HeroAnimationState{
+					Type:       ui.AnimTakeDamage,
+					DamageText: extractDmgFromLog(cleanLog),
+					Icon:       icon.GetNerdFont(icon.KeyStatusOnFire),
+				})
 			}
 		}
 	} else if strings.Contains(cleanLog, "CRITICAL HIT!") || strings.Contains(cleanLog, "strikes for") {
@@ -1026,6 +1047,7 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 		}
 
 	case "Victory":
+		dungeon.EndCombat(m.partyHeroes)
 		gold := m.rng.Intn(15)
 		loot := m.rng.Intn(2)
 		xp := 1
@@ -1075,6 +1097,7 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 			m.Heroes[i].IsDead = h.IsDead || h.HP <= 0
 		}
 	}
+	m.refreshStatusBadges()
 	m.Supplies.CurrentHP = totalCurrentHP
 	m.Supplies.MaxHP = totalMaxHP
 	if m.DungeonState == "Defeat" {

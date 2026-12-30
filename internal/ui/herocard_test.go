@@ -328,3 +328,17 @@ func TestHeroCardComponent_TakeDamageAnimation(t *testing.T) {
 
 
 
+
+func TestHeroCardComponent_EffectBadgesFit(t *testing.T) {
+	data := HeroCardData{Name: "Al", Class: "monk", HP: 5, MaxHP: 5, Status: "Healthy"}
+	plain := NewHeroCardComponent(ThemeFromConfig(domain.DefaultConfig()), data, NewResponsiveManager(60)).View()
+	data.Effects = "a10 b10 c10 d10"
+	view := NewHeroCardComponent(ThemeFromConfig(domain.DefaultConfig()), data, NewResponsiveManager(60)).View()
+
+	if !strings.Contains(view, "a10 b10") || strings.Contains(view, "c1") {
+		t.Errorf("expected only whole badges that fit, got:\n%s", view)
+	}
+	if lipgloss.Height(view) != lipgloss.Height(plain) || lipgloss.Width(view) != lipgloss.Width(plain) {
+		t.Error("expected badges to keep the card size")
+	}
+}

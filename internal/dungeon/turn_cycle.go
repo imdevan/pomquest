@@ -3,10 +3,12 @@ package dungeon
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 	"strings"
 
 	"github.com/pomquest/internal/adapters/icon"
 	"github.com/pomquest/internal/app"
+	"github.com/pomquest/internal/sacred_texts"
 )
 
 // Combatant represents an entity (Hero or Monster) participating in combat turn cycle.
@@ -72,7 +74,7 @@ func BuildTurn(heroes []app.Hero, monsters []app.Monster, rng *rand.Rand) []Comb
 			queue = append(queue, Combatant{
 				IsHero:    true,
 				HeroIdx:   i,
-				Dexterity: h.Dex,
+				Dexterity: effectiveStats(h.Creature, h.Stats).Dex,
 				Name:      h.Name,
 			})
 		}
@@ -83,7 +85,7 @@ func BuildTurn(heroes []app.Hero, monsters []app.Monster, rng *rand.Rand) []Comb
 			queue = append(queue, Combatant{
 				IsHero:     false,
 				MonsterIdx: i,
-				Dexterity:  mon.Dex,
+				Dexterity:  effectiveStats(mon.Creature, mon.Stats).Dex,
 				Name:       mon.Name,
 			})
 		}
@@ -148,15 +150,16 @@ func chooseTargetHero(heroes []app.Hero, prio string, rng *rand.Rand) int {
 
 // targetScore rates how well a hero matches a target priority; higher is better.
 func targetScore(h app.Hero, prio string) int {
+	stats := effectiveStats(h.Creature, h.Stats)
 	switch prio {
 	case app.TargetPrioInt:
-		return h.Int
+		return stats.Int
 	case app.TargetPrioDex:
-		return h.Dex
+		return stats.Dex
 	case app.TargetPrioLowestHP:
 		return -h.HP
 	default:
-		return h.Con
+		return stats.Con
 	}
 }
 
@@ -192,56 +195,45 @@ func ExecuteCombatTurnCycle(
 
 	combatant := (*queue)[*currentIdx]
 
-	var subjectName, subjectIcon string
-	var targetName, targetIcon string
-	var isSubjectHero bool
+	// The attacker and defender, whichever side each is on.
+	var subject, target *app.Creature
+	var targetStats app.Stats
+	var subjectDisp, targetDisp, guardLog string
+
+	skipTurn := func() {
+		*currentIdx++
+		*stepPhase = 0
+		*state = TurnCycleState{}
+	}
 
 	if combatant.IsHero {
 		if combatant.HeroIdx >= len(heroes) {
 			return res
 		}
 		hero := &heroes[combatant.HeroIdx]
-		if hero.IsDead || hero.HP <= 0 {
-			*currentIdx++
-			*stepPhase = 0
-			*state = TurnCycleState{}
+		if !isAlive(*hero) {
+			skipTurn()
 			return res
 		}
 
 		res.ActiveHeroIdx = combatant.HeroIdx
-		isSubjectHero = true
 
 		if len(*monsters) == 0 {
 			res.DungeonState = "Victory"
 			return res
 		}
 
-		subjectName = hero.Name
-		subjectIcon = hero.Icon
-		if subjectIcon == "" {
-			subjectIcon = icon.GetClassIcon(hero.Class, icon.ModeNerdFont)
-		}
-
 		targetMon := &(*monsters)[0]
-		targetName = targetMon.Name
-		targetIcon = targetMon.Icon
-		if targetIcon == "" {
-			targetIcon = "👾"
-		}
+		subject, target = &hero.Creature, &targetMon.Creature
+		targetStats = effectiveStats(targetMon.Creature, targetMon.Stats)
+		subjectDisp, targetDisp = heroDisplayName(*hero), monsterDisplayName(*targetMon)
 	} else {
-		if combatant.MonsterIdx >= len(*monsters) {
-			*currentIdx++
-			*stepPhase = 0
-			*state = TurnCycleState{}
+		if combatant.MonsterIdx >= len(*monsters) || (*monsters)[combatant.MonsterIdx].HP <= 0 {
+			skipTurn()
 			return res
 		}
 		activeMonster := &(*monsters)[combatant.MonsterIdx]
-		if activeMonster.HP <= 0 {
-			*currentIdx++
-			*stepPhase = 0
-			*state = TurnCycleState{}
-			return res
-		}
+		subjectDisp = monsterDisplayName(*activeMonster)
 
 		if *stepPhase == 0 {
 			targetIdx := chooseTargetHero(heroes, activeMonster.TargetPrio, rng)
@@ -250,44 +242,68 @@ func ExecuteCombatTurnCycle(
 				res.ActionLogs = append(res.ActionLogs, partyDefeatedLog)
 				return res
 			}
+			targetDisp = heroDisplayName(heroes[targetIdx])
 			state.TargetHeroIdx = targetIdx
-		}
-
-		subjectName = activeMonster.Name
-		subjectIcon = activeMonster.Icon
-		if subjectIcon == "" {
-			subjectIcon = "👾"
+			if guardIdx := guardOf(heroes, targetIdx); guardIdx >= 0 {
+				state.TargetHeroIdx = guardIdx
+				guardLog = fmt.Sprintf("%s steps in to guard %s", heroDisplayName(heroes[guardIdx]), targetDisp)
+			}
+		} else {
+			targetDisp = heroDisplayName(heroes[state.TargetHeroIdx])
 		}
 
 		targetHero := &heroes[state.TargetHeroIdx]
-		targetName = targetHero.Name
-		targetIcon = targetHero.Icon
-		if targetIcon == "" {
-			targetIcon = icon.GetClassIcon(targetHero.Class, icon.ModeNerdFont)
-		}
+		subject, target = &activeMonster.Creature, &targetHero.Creature
+		targetStats = effectiveStats(targetHero.Creature, targetHero.Stats)
 	}
 
-	subjectDisp := FormatEntityName(subjectName, subjectIcon)
-	targetDisp := FormatEntityName(targetName, targetIcon)
+	// finishTurn ends the subject's turn: status effects tick, guards that can't
+	// go on end, and any death restarts the turn queue.
+	finishTurn := func(targetSlain bool) {
+		res.ActionLogs = append(res.ActionLogs, tickStatuses(subject, subjectDisp, rng)...)
+		subjectDied := subject.HP <= 0
+		if subjectDied {
+			res.ActionLogs = append(res.ActionLogs, deathLog(subjectDisp))
+		}
+		markDeadHeroes(heroes)
+		res.ActionLogs = append(res.ActionLogs, breakGuards(heroes)...)
+
+		if !targetSlain && !subjectDied {
+			skipTurn()
+			return
+		}
+
+		*monsters = livingMonsters(*monsters)
+		*queue = nil
+		*currentIdx = 0
+		*stepPhase = 0
+		*state = TurnCycleState{}
+		res.QueueReset = true
+
+		if !HasLivingHeroes(heroes) {
+			res.DungeonState = "Defeat"
+			res.ActionLogs = append(res.ActionLogs, partyDefeatedLog)
+		} else if len(*monsters) == 0 {
+			res.DungeonState = "Victory"
+		}
+	}
 
 	switch *stepPhase {
 	case 0: // Declaration phase: subject attacks target
 		res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s attacks %s", subjectDisp, targetDisp))
+		if guardLog != "" {
+			res.ActionLogs = append(res.ActionLogs, guardLog)
+		}
 		*stepPhase = 1
 
 	case 1: // Roll phase: subject rolls 1d6 + 1d6 + atk_mod = total_atk 󰓥
 		d1 := rng.Intn(6) + 1
 		d2 := rng.Intn(6) + 1
 		atkRollSum := d1 + d2
+		atkMod := subject.Attack
+		rollMult := modsOf(*subject).attackRoll
 
-		var atkMod int
-		if isSubjectHero {
-			atkMod = heroes[combatant.HeroIdx].Attack
-		} else {
-			atkMod = (*monsters)[combatant.MonsterIdx].Attack
-		}
-
-		atkTotal := atkRollSum + atkMod
+		atkTotal := scale(atkRollSum+atkMod, rollMult)
 		state.AtkD1 = d1
 		state.AtkD2 = d2
 		state.AtkMod = atkMod
@@ -296,39 +312,21 @@ func ExecuteCombatTurnCycle(
 		atkIcon := icon.GetNerdFont(icon.KeyAttack)
 		d1Icon := icon.GetD6Icon(d1, icon.ModeNerdFont)
 		d2Icon := icon.GetD6Icon(d2, icon.ModeNerdFont)
-		var atkExpr string
-		if atkMod >= 0 {
-			atkExpr = fmt.Sprintf("%s + %s + %d", d1Icon, d2Icon, atkMod)
-		} else {
-			atkExpr = fmt.Sprintf("%s + %s - %d", d1Icon, d2Icon, -atkMod)
+		atkExpr := sumExpr(fmt.Sprintf("%s + %s", d1Icon, d2Icon), atkMod)
+		if rollMult != 1 {
+			atkExpr = "(" + atkExpr + ")" + multExpr(rollMult)
 		}
 		res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s rolls %s = %d %s", subjectDisp, atkExpr, atkTotal, atkIcon))
 
 		if d1 == 1 && d2 == 1 {
-			// Critical miss
+			// Critical miss: the recoil lands in the resolution phase
 			state.IsCritMiss = true
-			if isSubjectHero {
-				hero := &heroes[combatant.HeroIdx]
-				hero.HP--
-				if hero.HP <= 0 {
-					hero.HP = 0
-					hero.IsDead = true
-					hero.Status = "Dead"
-				}
-			} else {
-				mon := &(*monsters)[combatant.MonsterIdx]
-				mon.HP--
-			}
 			state.IsMiss = true
 			*stepPhase = 4
 		} else if d1 == 6 && d2 == 6 {
 			// Critical hit
 			state.IsCritHit = true
-			if isSubjectHero {
-				state.Dmg = heroes[combatant.HeroIdx].Attack*2 + 2
-			} else {
-				state.Dmg = (*monsters)[combatant.MonsterIdx].Attack*2 + 2
-			}
+			state.Dmg = subject.Attack*2 + 2
 			*stepPhase = 4
 		} else if atkRollSum <= 4 {
 			// Normal miss
@@ -339,28 +337,8 @@ func ExecuteCombatTurnCycle(
 		}
 
 	case 2: // Target reaction phase: target attempts to block or dodge
-		var defStat, dodgeStat int
-		if isSubjectHero {
-			targetMon := &(*monsters)[0]
-			defStat = targetMon.Con
-			if targetMon.Wil > defStat {
-				defStat = targetMon.Wil
-			}
-			dodgeStat = targetMon.Dex
-			if targetMon.Sur > dodgeStat {
-				dodgeStat = targetMon.Sur
-			}
-		} else {
-			targetHero := &heroes[state.TargetHeroIdx]
-			defStat = targetHero.Con
-			if targetHero.Wil > defStat {
-				defStat = targetHero.Wil
-			}
-			dodgeStat = targetHero.Dex
-			if targetHero.Sur > dodgeStat {
-				dodgeStat = targetHero.Sur
-			}
-		}
+		defStat := max(targetStats.Con, targetStats.Wil)
+		dodgeStat := max(targetStats.Dex, targetStats.Sur)
 
 		isDodge := dodgeStat > defStat
 		if !isDodge && dodgeStat == defStat {
@@ -379,181 +357,115 @@ func ExecuteCombatTurnCycle(
 		defD := rng.Intn(6) + 1
 		state.DefD = defD
 
-		var bestDefStat int
-		if isSubjectHero {
-			targetMon := &(*monsters)[0]
-			if state.IsDodge {
-				bestDefStat = targetMon.Dex
-				if targetMon.Sur > bestDefStat {
-					bestDefStat = targetMon.Sur
-				}
-			} else {
-				bestDefStat = targetMon.Con
-				if targetMon.Wil > bestDefStat {
-					bestDefStat = targetMon.Wil
-				}
-			}
-		} else {
-			targetHero := &heroes[state.TargetHeroIdx]
-			if state.IsDodge {
-				bestDefStat = targetHero.Dex
-				if targetHero.Sur > bestDefStat {
-					bestDefStat = targetHero.Sur
-				}
-			} else {
-				bestDefStat = targetHero.Con
-				if targetHero.Wil > bestDefStat {
-					bestDefStat = targetHero.Wil
-				}
-			}
+		bestDefStat := max(targetStats.Con, targetStats.Wil)
+		defIcon := icon.GetNerdFont(icon.KeyBlock)
+		if state.IsDodge {
+			bestDefStat = max(targetStats.Dex, targetStats.Sur)
+			defIcon = icon.GetNerdFont(icon.KeyDodge)
 		}
 		state.DefStatVal = bestDefStat
 
-		defTotal := defD + bestDefStat
+		// Blocks and dodges are ability checks, so they take both modifiers.
+		mods := modsOf(*target)
+		defTotal := scale(defD+bestDefStat, mods.check) + mods.defenseRollMod
 		state.DefTotal = defTotal
 
-		defIcon := icon.GetNerdFont(icon.KeyBlock)
-		if state.IsDodge {
-			defIcon = icon.GetNerdFont(icon.KeyDodge)
+		defExpr := sumExpr(icon.GetD6Icon(defD, icon.ModeNerdFont), bestDefStat)
+		if mods.check != 1 {
+			defExpr = "(" + defExpr + ")" + multExpr(mods.check)
 		}
-
-		defDIcon := icon.GetD6Icon(defD, icon.ModeNerdFont)
-		var defExpr string
-		if bestDefStat >= 0 {
-			defExpr = fmt.Sprintf("%s + %d", defDIcon, bestDefStat)
-		} else {
-			defExpr = fmt.Sprintf("%s - %d", defDIcon, -bestDefStat)
+		if mods.defenseRollMod != 0 {
+			defExpr = sumExpr(defExpr, mods.defenseRollMod)
 		}
-
 		res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s rolls %s = %d %s", targetDisp, defExpr, defTotal, defIcon))
 
-		var rawDmg int
-		if isSubjectHero {
-			rawDmg = heroes[combatant.HeroIdx].Attack
-		} else {
-			rawDmg = (*monsters)[combatant.MonsterIdx].Attack
-		}
-		if rawDmg < 1 {
-			rawDmg = 1
-		}
-
+		rawDmg := max(1, subject.Attack)
 		if defTotal >= state.AtkTotal {
 			state.Blocked = true
 		} else if defTotal <= state.AtkTotal/2 {
 			state.Dmg = rawDmg
 		} else {
-			dmg := rawDmg / 2
-			if dmg < 1 {
-				dmg = 1
-			}
-			state.Dmg = dmg
+			state.Dmg = max(1, rawDmg/2)
 		}
 		*stepPhase = 4
 
 	case 4: // Resolution phase: subject hits target for X dmg or misses/blocked
-		if state.IsCritMiss {
-			res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("💥 CRITICAL MISS! %s stumbles and takes 1 recoil dmg!", subjectDisp))
-			*stepPhase = 0
-			*state = TurnCycleState{}
-			*currentIdx++
-		} else if state.IsCritHit {
-			if isSubjectHero {
-				targetMon := &(*monsters)[0]
-				targetMon.HP -= state.Dmg
-				res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("⚡ CRITICAL HIT! %s strikes for %d max dmg!", subjectDisp, state.Dmg))
-				if targetMon.HP <= 0 {
-					state.TargetSlain = true
-					*stepPhase = 5
-				} else {
-					*stepPhase = 0
-					*state = TurnCycleState{}
-					*currentIdx++
-				}
-			} else {
-				targetHero := &heroes[state.TargetHeroIdx]
-				targetHero.HP -= state.Dmg
-				if targetHero.HP <= 0 {
-					targetHero.HP = 0
-					targetHero.IsDead = true
-					targetHero.Status = "Dead"
-					state.TargetSlain = true
-				}
-				res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("⚡ CRITICAL HIT! %s strikes for %d max dmg!", subjectDisp, state.Dmg))
-				if state.TargetSlain {
-					*stepPhase = 5
-				} else {
-					*stepPhase = 0
-					*state = TurnCycleState{}
-					*currentIdx++
-				}
-			}
-		} else if state.IsMiss {
+		switch {
+		case state.IsCritMiss:
+			dmg := scaleDamage(1, modsOf(*subject).damageTaken)
+			subject.HP = max(0, subject.HP-dmg)
+			res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("💥 CRITICAL MISS! %s stumbles and takes %d recoil dmg!", subjectDisp, dmg))
+			finishTurn(false)
+
+		case state.IsMiss:
 			res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s attacks %s, but misses!", subjectDisp, targetDisp))
-			*stepPhase = 0
-			*state = TurnCycleState{}
-			*currentIdx++
-		} else if state.Blocked {
+			finishTurn(false)
+
+		case state.Blocked:
 			actionType := "blocks"
 			if state.IsDodge {
 				actionType = "dodges"
 			}
 			res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s %s the attack!", targetDisp, actionType))
-			*stepPhase = 0
-			*state = TurnCycleState{}
-			*currentIdx++
-		} else {
-			if isSubjectHero {
-				targetMon := &(*monsters)[0]
-				targetMon.HP -= state.Dmg
-				res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s hits %s for %d dmg!", subjectDisp, targetDisp, state.Dmg))
-				if targetMon.HP <= 0 {
-					state.TargetSlain = true
-					*stepPhase = 5
-				} else {
-					*stepPhase = 0
-					*state = TurnCycleState{}
-					*currentIdx++
-				}
+			finishTurn(false)
+
+		default:
+			state.Dmg = scaleDamage(state.Dmg, modsOf(*subject).damageDealt*modsOf(*target).damageTaken)
+			target.HP = max(0, target.HP-state.Dmg)
+			markDeadHeroes(heroes)
+			if state.IsCritHit {
+				res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("⚡ CRITICAL HIT! %s strikes for %d max dmg!", subjectDisp, state.Dmg))
 			} else {
-				targetHero := &heroes[state.TargetHeroIdx]
-				targetHero.HP -= state.Dmg
-				if targetHero.HP <= 0 {
-					targetHero.HP = 0
-					targetHero.IsDead = true
-					targetHero.Status = "Dead"
-					state.TargetSlain = true
-				}
 				res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("%s hits %s for %d dmg!", subjectDisp, targetDisp, state.Dmg))
-				if state.TargetSlain {
-					*stepPhase = 5
-				} else {
-					*stepPhase = 0
-					*state = TurnCycleState{}
-					*currentIdx++
-				}
+			}
+			if target.HP <= 0 {
+				state.TargetSlain = true
+				*stepPhase = 5
+			} else {
+				finishTurn(false)
 			}
 		}
 
 	case 5: // Death announcement phase: optional target is slain
-		res.ActionLogs = append(res.ActionLogs, fmt.Sprintf("💀 %s dies 😵", targetDisp))
-		if isSubjectHero {
-			if len(*monsters) > 0 {
-				*monsters = (*monsters)[1:]
-			}
-		}
-		*queue = nil
-		*currentIdx = 0
-		*stepPhase = 0
-		*state = TurnCycleState{}
-		res.QueueReset = true
-
-		if len(*monsters) == 0 {
-			res.DungeonState = "Victory"
-		} else if !HasLivingHeroes(heroes) {
-			res.DungeonState = "Defeat"
-			res.ActionLogs = append(res.ActionLogs, partyDefeatedLog)
-		}
+		res.ActionLogs = append(res.ActionLogs, deathLog(targetDisp))
+		finishTurn(true)
 	}
 
 	return res
+}
+
+func deathLog(name string) string { return fmt.Sprintf("💀 %s dies 😵", name) }
+
+// sumExpr appends a signed modifier to a roll expression.
+func sumExpr(expr string, mod int) string {
+	if mod >= 0 {
+		return fmt.Sprintf("%s + %d", expr, mod)
+	}
+	return fmt.Sprintf("%s - %d", expr, -mod)
+}
+
+// markDeadHeroes updates heroes whose HP has run out.
+func markDeadHeroes(heroes []app.Hero) {
+	for i := range heroes {
+		if h := &heroes[i]; h.HP <= 0 && !h.IsDead {
+			h.HP = 0
+			h.IsDead = true
+			h.Status = "Dead"
+			// Guards are left for breakGuards, which also frees the other hero.
+			h.Statuses = slices.DeleteFunc(h.Statuses, func(e app.StatusEffect) bool {
+				return e.Key != sacred_texts.StatusGuarding && e.Key != sacred_texts.StatusGuarded
+			})
+		}
+	}
+}
+
+// livingMonsters returns the monsters that still have HP, in a new slice.
+func livingMonsters(monsters []app.Monster) []app.Monster {
+	living := make([]app.Monster, 0, len(monsters))
+	for _, m := range monsters {
+		if m.HP > 0 {
+			living = append(living, m)
+		}
+	}
+	return living
 }

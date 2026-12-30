@@ -27,6 +27,16 @@ type Noun struct {
 	Icon string `gorm:"size:16"`
 }
 
+// StatusEffect is a prolonged effect on a creature. What each effect does is
+// defined in sacred_texts/book_of_status_effects.go.
+type StatusEffect struct {
+	Key   string
+	Turns int // turns left; unused by effects that last for the combat
+	// PartnerIdx is the party index of the other hero in a guard: the guard
+	// for "guarded", the hero being protected for "guarding".
+	PartnerIdx int
+}
+
 // Creature represents an entity with combat stats (HP, Attack, Armor).
 type Creature struct {
 	Noun
@@ -34,6 +44,8 @@ type Creature struct {
 	MaxHP  int `gorm:"default:10"`
 	Attack int `gorm:"default:1"`
 	Armor  int `gorm:"default:0"`
+	// Statuses are kept in memory only, like the monsters in the room.
+	Statuses []StatusEffect `gorm:"-"`
 }
 
 // Hero represents an individual party member / adventurer.
