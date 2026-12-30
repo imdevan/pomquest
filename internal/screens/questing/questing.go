@@ -300,6 +300,8 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		supplies:      &suppliesCache{},
 	}
 
+	m.refreshStatusBadges()
+
 	if cfg.UpdateTmuxWindow {
 		m.tmux = tmux.New()
 		m.tmuxProgressBar = cfg.TmuxProgressBar

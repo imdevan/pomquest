@@ -44,8 +44,8 @@ type Creature struct {
 	MaxHP  int `gorm:"default:10"`
 	Attack int `gorm:"default:1"`
 	Armor  int `gorm:"default:0"`
-	// Statuses are kept in memory only, like the monsters in the room.
-	Statuses []StatusEffect `gorm:"-"`
+	// Statuses is stored as JSON. See SavePartyHeroes for what is kept.
+	Statuses []StatusEffect `gorm:"serializer:json"`
 }
 
 // Hero represents an individual party member / adventurer.

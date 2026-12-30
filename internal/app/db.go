@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -767,9 +768,9 @@ func ClearGameLogsToPath(dbPath string, gameStateID uint) error {
 }
 
 // heroCombatColumns are the only hero columns the questing screen may write.
-var heroCombatColumns = []string{"hp", "max_hp", "xp", "level", "status", "is_dead", "updated_at"}
+var heroCombatColumns = []string{"hp", "max_hp", "xp", "level", "status", "is_dead", "statuses", "updated_at"}
 
-// SavePartyHeroes writes the combat columns (hp, max_hp, xp, level, status, is_dead)
+// SavePartyHeroes writes the combat columns (hp, max_hp, xp, level, status, is_dead, statuses)
 // of heroes that still belong to partyID. It never inserts or renames a hero.
 //
 // A hero is skipped when the stored row has changed since it was loaded: a
@@ -777,6 +778,9 @@ var heroCombatColumns = []string{"hp", "max_hp", "xp", "level", "status", "is_de
 // stale screen from overwriting a fresh recruit. On a successful write the
 // hero's UpdatedAt is advanced so later saves from the same caller still apply.
 // current_party_size is refreshed afterwards.
+//
+// Only turn-counted status effects are saved. Guards last for one combat, and
+// the monsters in a room are not saved, so a resumed quest never needs them.
 func SavePartyHeroes(db *gorm.DB, partyID uint, heroes []Hero) error {
 	if partyID == 0 {
 		return nil
@@ -801,6 +805,10 @@ func SavePartyHeroes(db *gorm.DB, partyID uint, heroes []Hero) error {
 			continue
 		}
 
+		statuses, err := savedStatuses(h.Statuses)
+		if err != nil {
+			return err
+		}
 		now := time.Now().Round(0)
 		err = db.Model(&Hero{}).
 			Where("id = ? AND party_id = ?", h.ID, partyID).
@@ -812,6 +820,7 @@ func SavePartyHeroes(db *gorm.DB, partyID uint, heroes []Hero) error {
 				"level":      h.Level,
 				"status":     h.Status,
 				"is_dead":    h.IsDead,
+				"statuses":   statuses,
 				"updated_at": now,
 			}).Error
 		if err != nil {
@@ -820,6 +829,32 @@ func SavePartyHeroes(db *gorm.DB, partyID uint, heroes []Hero) error {
 		h.UpdatedAt = now
 	}
 	return RefreshPartySize(db, partyID)
+}
+
+// savedStatuses encodes the turn-counted effects for the statuses column.
+// Updates from a map skip the field's JSON serializer, so it is done here.
+func savedStatuses(effects []StatusEffect) (string, error) {
+	kept := []StatusEffect{}
+	for _, e := range effects {
+		if e.Turns > 0 {
+			kept = append(kept, e)
+		}
+	}
+	data, err := json.Marshal(kept)
+	return string(data), err
+}
+
+// ClearHeroStatusesToPath removes every hero's status effects, so a new quest
+// starts without those of the last one.
+func ClearHeroStatusesToPath(dbPath string) error {
+	if dbPath == "" {
+		dbPath = DefaultDBPath()
+	}
+	db, err := InitDB(dbPath)
+	if err != nil {
+		return err
+	}
+	return db.Model(&Hero{}).Where("statuses IS NOT NULL").UpdateColumn("statuses", gorm.Expr("NULL")).Error
 }
 
 // SavePartyHeroesToPath opens DB at dbPath and saves party hero stats.

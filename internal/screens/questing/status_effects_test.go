@@ -41,3 +41,48 @@ func TestBurnAnimation(t *testing.T) {
 		t.Errorf("unexpected animation %+v", a)
 	}
 }
+
+func TestStatusEffectsSavedWithQuest(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "status_save.db")
+	db, err := app.InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	t.Cleanup(func() { _ = app.CloseDB(dbPath) })
+	for i, name := range []string{"Bram", "Cole"} {
+		if _, err := app.SetPartySize(db, 2); err != nil {
+			t.Fatalf("party size: %v", err)
+		}
+		hero := app.Hero{Creature: app.Creature{Noun: app.Noun{Name: name}, HP: 8, MaxHP: 8}, Class: "fighter", Level: 1}
+		if err := app.ReplaceOrAddHeroInParty(db, i, hero); err != nil {
+			t.Fatalf("add hero: %v", err)
+		}
+	}
+
+	m := NewModelWithDBPath(domain.DefaultConfig(), dbPath)
+	dungeon.ApplyStatus(&m.partyHeroes[0].Creature, sacred_texts.StatusOnFire, 3)
+	dungeon.StartGuard(m.partyHeroes, 0, 1)
+	m.saveCurrentState()
+	if len(m.partyHeroes[0].Statuses) != 2 {
+		t.Error("expected saving to leave the running quest's effects alone")
+	}
+
+	resumed := NewModelWithDBPath(domain.DefaultConfig(), dbPath)
+	got := resumed.partyHeroes[0].Statuses
+	if len(got) != 1 || got[0].Key != sacred_texts.StatusOnFire || got[0].Turns != 3 {
+		t.Errorf("expected only on_fire x3 to be restored, got %+v", got)
+	}
+	if len(resumed.partyHeroes[1].Statuses) != 0 {
+		t.Errorf("expected no restored guard, got %+v", resumed.partyHeroes[1].Statuses)
+	}
+	if want := icon.GetNerdFont(icon.KeyStatusOnFire) + "3"; resumed.Heroes[0].Effects != want {
+		t.Errorf("expected badge %q right after resuming, got %q", want, resumed.Heroes[0].Effects)
+	}
+
+	if err := app.ClearHeroStatusesToPath(dbPath); err != nil {
+		t.Fatalf("clear statuses: %v", err)
+	}
+	if fresh := NewModelWithDBPath(domain.DefaultConfig(), dbPath); len(fresh.partyHeroes[0].Statuses) != 0 {
+		t.Errorf("expected a new quest to start clean, got %+v", fresh.partyHeroes[0].Statuses)
+	}
+}

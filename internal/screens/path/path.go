@@ -226,6 +226,7 @@ func (m Model) confirmPathSelection() (tea.Model, tea.Cmd) {
 		Status:       "Active",
 	}
 	_, _ = app.SaveActiveQuestToPath(m.DBPath, newQuest)
+	_ = app.ClearHeroStatusesToPath(m.DBPath)
 
 	m.Completed = true
 	return m, nil

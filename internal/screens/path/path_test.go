@@ -80,6 +80,8 @@ func TestPathScreen_PartyCheckAndSelection(t *testing.T) {
 			Noun:  app.Noun{Name: "Hero 1"},
 			HP:    10,
 			MaxHP: 10,
+			// Left over from an earlier quest; starting a new one clears it.
+			Statuses: []app.StatusEffect{{Key: "on_fire", Turns: 3}},
 		},
 		Class: "warrior",
 	}
@@ -101,6 +103,14 @@ func TestPathScreen_PartyCheckAndSelection(t *testing.T) {
 	}
 	if pm.SelectedLocation.Name == "" {
 		t.Errorf("expected SelectedLocation to be set")
+	}
+
+	party, err := app.LoadActivePartyFromPath(dbPath)
+	if err != nil || len(party.Heroes) != 1 {
+		t.Fatalf("reload party: %v (%d heroes)", err, len(party.Heroes))
+	}
+	if got := party.Heroes[0].Statuses; len(got) != 0 {
+		t.Errorf("expected a new quest to clear old status effects, got %+v", got)
 	}
 
 	// Verify Location was stored in GameState in DB
