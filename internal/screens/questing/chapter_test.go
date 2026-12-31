@@ -79,7 +79,7 @@ func TestContinueExploringResumesFight(t *testing.T) {
 	}
 }
 
-func TestChapterSelectionAndRestStub(t *testing.T) {
+func TestChapterSelection(t *testing.T) {
 	m := finishQuest(t, false)
 	if m = update(m, tea.KeyMsg{Type: tea.KeyLeft}); m.chapterIdx != 2 {
 		t.Fatalf("expected left to wrap to the last option, got %d", m.chapterIdx)
@@ -87,12 +87,8 @@ func TestChapterSelectionAndRestStub(t *testing.T) {
 	if m = update(m, runeKey('l')); m.chapterIdx != 0 {
 		t.Fatalf("expected right to wrap to the first option, got %d", m.chapterIdx)
 	}
-	m = update(update(m, runeKey('2')), tea.KeyMsg{Type: tea.KeyEnter})
-	if !m.ChapterEnded() || !strings.Contains(m.View(), restStubNotice) {
-		t.Fatal("expected rest to say it is not available and stay")
-	}
-	if m = update(m, runeKey('1')); strings.Contains(m.View(), restStubNotice) {
-		t.Error("expected moving on to clear the notice")
+	if m = update(m, runeKey('2')); m.chapterIdx != 1 || !m.ChapterEnded() {
+		t.Fatalf("expected 2 to select rest without starting it, got %d", m.chapterIdx)
 	}
 	if m = update(m, runeKey('p')); !m.PauseMenu.Visible {
 		t.Error("expected p to open the pause menu")

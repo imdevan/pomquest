@@ -22,10 +22,6 @@ const (
 	ChapterDeepRest
 )
 
-// restStubNotice is shown when a rest is chosen, until the rest scene exists
-// (feature 8 in plan/features/7-end-of-chapter-scene.md).
-const restStubNotice = "🏕️ Resting is not available yet"
-
 const (
 	// maxCompactCardWidth caps the cards where the log is too short for
 	// portrait cards.
@@ -64,7 +60,7 @@ func formatLength(secs int) string {
 	}
 }
 
-// ChapterEnded reports whether the quest timer has run out and the end of
+// ChapterEnded reports whether the quest or rest timer has run out and the end of
 // chapter screen is shown in place of the log.
 func (m Model) ChapterEnded() bool { return m.DungeonState == "Completed" }
 
@@ -81,8 +77,8 @@ func (m *Model) endChapter() tea.Cmd {
 	scrollCmd := m.exitScrollMode()
 	m.resumeState = m.DungeonState
 	m.DungeonState = "Completed"
+	m.restOver = false
 	m.chapterIdx = 0
-	m.chapterNotice = ""
 	logCmd := m.appendActionLog(fmt.Sprintf("🏆 %s FOCUS TIMER EXPIRED! Quest completed successfully!", formatClock(m.ProgressData.TotalSecs)))
 	return tea.Batch(scrollCmd, logCmd)
 }
@@ -96,7 +92,7 @@ func (m *Model) updateChapter(msg tea.Msg) (tea.Cmd, bool) {
 		if mouse.ParseEvent(msg).Type == mouse.EventClick {
 			for i := range m.chapterOptions {
 				if mouse.InBounds(chapterZoneID(i), msg) {
-					m.selectChapterOption(i)
+					m.chapterIdx = i
 					return m.confirmChapterOption(), true
 				}
 			}
@@ -106,11 +102,11 @@ func (m *Model) updateChapter(msg tea.Msg) (tea.Cmd, bool) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "left", "h", "up", "k":
-			m.selectChapterOption((m.chapterIdx + n - 1) % n)
+			m.chapterIdx = (m.chapterIdx + n - 1) % n
 		case "right", "l", "down", "j":
-			m.selectChapterOption((m.chapterIdx + 1) % n)
+			m.chapterIdx = (m.chapterIdx + 1) % n
 		case "1", "2", "3":
-			m.selectChapterOption(int(msg.String()[0] - '1'))
+			m.chapterIdx = int(msg.String()[0] - '1')
 		case "enter", " ":
 			return m.confirmChapterOption(), true
 		default:
@@ -121,30 +117,19 @@ func (m *Model) updateChapter(msg tea.Msg) (tea.Cmd, bool) {
 	return nil, false
 }
 
-func (m *Model) selectChapterOption(i int) {
-	m.chapterIdx = i
-	m.chapterNotice = ""
-}
-
 func (m *Model) confirmChapterOption() tea.Cmd {
 	opt := m.chapterOptions[m.chapterIdx]
-	switch opt.Choice {
-	case ChapterContinue:
+	if opt.Choice == ChapterContinue {
 		return m.continueExploring(opt.Secs)
-	default:
-		// TODO(feature 8): start the rest scene for opt.Secs.
-		m.chapterNotice = restStubNotice
-		return nil
 	}
+	return m.startRest(opt.Secs)
 }
 
 // continueExploring starts a new timer and returns the party to the dungeon.
 func (m *Model) continueExploring(secs int) tea.Cmd {
 	m.DungeonState = m.resumeState
-	m.ProgressData.CurrentSecs = 0
-	m.ProgressData.TotalSecs = secs
-	m.AutoTickCounter = 0
-	m.TurnTickSecs = 0
+	m.restOver = false
+	m.resetClock(secs)
 	cmd := m.appendActionLog(fmt.Sprintf("🔦 The Party explores deeper into %s...", m.ProgressData.Destination))
 	m.saveCurrentState()
 	return tea.Batch(cmd, m.tmuxCmd())
@@ -154,12 +139,17 @@ func (m *Model) continueExploring(secs int) tea.Cmd {
 // selected option, so the screen is usable where a short terminal cuts off
 // the cards.
 func (m Model) chapterHint() string {
-	if m.chapterNotice != "" {
-		return lipgloss.NewStyle().Foreground(m.Theme.TextHighlight).MarginTop(1).Render(m.chapterNotice)
-	}
 	opt := m.chapterOptions[m.chapterIdx]
 	return lipgloss.NewStyle().Foreground(m.Theme.Muted).MarginTop(1).
 		Render(fmt.Sprintf("←/→: choose • enter: %s (%s) • ?: help", opt.Short, formatLength(opt.Secs)))
+}
+
+// chapterHeading names what just ended.
+func (m Model) chapterHeading() string {
+	if m.restOver {
+		return "🏕️ End of rest"
+	}
+	return "🏆 End of chapter"
 }
 
 func chapterZoneID(i int) string { return fmt.Sprintf("chapter_card_%d", i) }
@@ -167,14 +157,15 @@ func chapterZoneID(i int) string { return fmt.Sprintf("chapter_card_%d", i) }
 // ChapterComponent renders the end of chapter options in the space of the log.
 type ChapterComponent struct {
 	theme   ui.Theme
+	heading string
 	options []ChapterOption
 	active  int
 	width   int
 	height  int
 }
 
-func NewChapterComponent(theme ui.Theme, options []ChapterOption, active, width, height int) ChapterComponent {
-	return ChapterComponent{theme: theme, options: options, active: active, width: width, height: height}
+func NewChapterComponent(theme ui.Theme, heading string, options []ChapterOption, active, width, height int) ChapterComponent {
+	return ChapterComponent{theme: theme, heading: heading, options: options, active: active, width: width, height: height}
 }
 
 // cardSize returns the size of a card without its shadow, and the rows left
@@ -234,7 +225,7 @@ func (c ChapterComponent) View() string {
 
 	if headingRows > 0 {
 		heading := lipgloss.NewStyle().Bold(true).Foreground(c.theme.Headings).
-			Render("🏆 End of chapter") + strings.Repeat("\n", headingRows-1)
+			Render(c.heading) + strings.Repeat("\n", headingRows-1)
 		content = lipgloss.JoinVertical(lipgloss.Center, heading, content)
 	}
 	return lipgloss.Place(c.width, c.height, lipgloss.Center, lipgloss.Center, content)

@@ -32,7 +32,7 @@ type Config struct {
 	QuestAlarm string `toml:"quest_alarm"`
 	RestAlarm  string `toml:"rest_alarm"`
 	// Timers come from the --time flag, never from the config file. The rest
-	// lengths are only displayed until the rest cycle exists.
+	// lengths are for the rests offered at the end of a chapter.
 	Timers Timers `toml:"-"`
 }
 

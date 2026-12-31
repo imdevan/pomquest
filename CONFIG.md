@@ -15,7 +15,7 @@ The following options can be set in your configuration file:
 | `char_delay` | int | `20` | Milliseconds delay between character prints on questing screen |
 | `alarm` | bool | `true` | Play an alarm when a quest or rest ends (any key silences it) |
 | `quest_alarm` | string | `""` | Sound for the end of a quest: a file, or a folder to pick a random sound from. Plays via `mpv`, `ffplay`, `paplay`, `afplay`, `play` or `aplay`; empty or unplayable rings the terminal bell. Also set from the settings screen |
-| `rest_alarm` | string | `""` | Same, for the end of a rest (saved, but not played until the rest cycle exists) |
+| `rest_alarm` | string | `""` | Same, for the end of a rest |
 
 ### Display Settings
 

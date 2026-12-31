@@ -22,7 +22,6 @@ alarm = true
 # bell. Both can also be chosen on the settings screen.
 # quest_alarm = "~/Music/alarms/"
 quest_alarm = ""
-# The rest cycle is not implemented yet, so rest_alarm does not play for now.
 rest_alarm = ""
 
 # UI

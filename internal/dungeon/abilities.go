@@ -83,10 +83,8 @@ func useAbility(def sacred_texts.AbilityDef, heroes []app.Hero, heroIdx int, mon
 		}
 	}
 	heal := func(h *app.Hero, amount int) {
-		healed := min(amount, h.MaxHP-h.HP)
-		if healed > 0 {
-			h.HP += healed
-			logs = append(logs, fmt.Sprintf("💚 %s recovers %d HP", heroDisplayName(*h), healed))
+		if log := healHero(h, amount); log != "" {
+			logs = append(logs, log)
 		}
 	}
 	d4 := func() int { return rng.Intn(4) + 1 }

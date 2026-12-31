@@ -95,14 +95,18 @@ type Model struct {
 	// the quest (whose timer waits on typing) keeps its pace.
 	Unfocused    bool
 	alarmEnabled bool
-	alarmSound   string
+	questAlarm   string
+	restAlarm    string
 	alarm        *alarm.Player
 	// End of chapter screen (chapter.go). resumeState is the DungeonState to
 	// return to when the party explores on.
 	chapterOptions []ChapterOption
 	chapterIdx     int
-	chapterNotice  string
 	resumeState    string
+	// restOver is set while that screen follows a rest instead of a quest timer.
+	restOver bool
+	// workSecs is the quest length to go back to when restarting from a rest.
+	workSecs int
 }
 
 // NewModel initializes the questing screen using default DB path.
@@ -238,8 +242,9 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		}
 		// --time also applies to a quest in progress. If it is already past the
 		// new length its clock starts over, so the timer still runs out. A
-		// quest whose timer has finished is left alone.
-		if work := cfg.Timers.WorkSecs; work > 0 && currentSecs < totalSecs {
+		// quest whose timer has finished is left alone, and so is a rest.
+		resting := gameState.CurrentQuest.DungeonState == stateResting
+		if work := cfg.Timers.WorkSecs; work > 0 && currentSecs < totalSecs && !resting {
 			totalSecs = work
 			if currentSecs >= totalSecs {
 				currentSecs = 0
@@ -268,7 +273,9 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 	// A quest whose timer has finished opens on the end of chapter screen.
 	resumeState := "Entering"
 	if currentSecs >= totalSecs && dungeonState != "Defeat" && dungeonState != "Completed" {
-		resumeState = dungeonState
+		if dungeonState != stateResting {
+			resumeState = dungeonState
+		}
 		dungeonState = "Completed"
 	}
 
@@ -323,6 +330,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 
 		chapterOptions: chapterOptions(cfg.Timers),
 		resumeState:    resumeState,
+		workSecs:       cfg.Timers.Work(),
 	}
 
 	m.refreshStatusBadges()
@@ -334,7 +342,8 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 	}
 
 	m.alarmEnabled = cfg.Alarm
-	m.alarmSound = cfg.QuestAlarm
+	m.questAlarm = cfg.QuestAlarm
+	m.restAlarm = cfg.RestAlarm
 
 	if cfg.CharDelay > 0 && len(logs) > 0 {
 		m.activeAction = logs[len(logs)-1]
@@ -533,7 +542,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.TurnTickSecs++
 
 			var cmd tea.Cmd
-			if m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
+			alarmSound := m.questAlarm
+			if m.Resting() {
+				alarmSound = m.restAlarm
+				cmd = m.tickRest()
+			} else if m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
 				cmd = m.advanceDungeonCycle()
 				m.TurnTickSecs = 0
 			} else if m.TurnTickSecs < 3 {
@@ -548,7 +561,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			var alarmCmd tea.Cmd
 			if m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
-				alarmCmd = m.ringAlarm()
+				alarmCmd = m.ringAlarm(alarmSound)
 			}
 			return m, tea.Batch(cmd, alarmCmd, m.tmuxCmd(), tea.Tick(time.Second, func(t time.Time) tea.Msg {
 				return tickMsg(t)
@@ -611,7 +624,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 					m.activeCharIdx = len([]rune(m.activeAction))
 					m.isTyping = false
-				} else {
+				} else if !m.Resting() { // a rest can't be hurried along
 					m.TurnTickSecs = 3
 					m.updatePacingDots()
 					cmd := m.advanceDungeonCycle()
@@ -640,9 +653,12 @@ func (m *Model) quit() tea.Cmd {
 // timer, unpaused. Heroes, coins and loot keep their current state.
 func (m *Model) restart() tea.Cmd {
 	m.Paused = false
-	m.ProgressData.CurrentSecs = 0
-	m.AutoTickCounter = 0
-	m.TurnTickSecs = 0
+	secs := m.ProgressData.TotalSecs
+	if m.Resting() || m.restOver {
+		secs = m.workSecs // the clock holds the length of the rest
+	}
+	m.restOver = false
+	m.resetClock(secs)
 	m.CurrentRoom = 1
 	m.DungeonState = "Entering"
 	m.TurnPhase = "hero"
@@ -667,6 +683,14 @@ func (m *Model) restart() tea.Cmd {
 	return cmd
 }
 
+// resetClock starts a new timer of the given length.
+func (m *Model) resetClock(secs int) {
+	m.ProgressData.CurrentSecs = 0
+	m.ProgressData.TotalSecs = secs
+	m.AutoTickCounter = 0
+	m.TurnTickSecs = 0
+}
+
 // tmuxCmd returns a command that renames the tmux window to the quest clock.
 // It runs off the UI loop so a slow tmux server never stalls rendering, and
 // only fires while the clock is running (or has just finished).
@@ -688,14 +712,14 @@ var startAlarm = alarm.Start
 // alarmDoneMsg reports that an alarm finished playing on its own.
 type alarmDoneMsg struct{ player *alarm.Player }
 
-// ringAlarm starts the quest alarm if alarms are on, and returns a command
-// that reports when it finishes.
-func (m *Model) ringAlarm() tea.Cmd {
+// ringAlarm plays sound if alarms are on, and returns a command that reports
+// when it finishes.
+func (m *Model) ringAlarm(sound string) tea.Cmd {
 	if !m.alarmEnabled {
 		return nil
 	}
 	m.StopAlarm()
-	p := startAlarm(m.alarmSound)
+	p := startAlarm(sound)
 	m.alarm = p
 	return func() tea.Msg {
 		<-p.Done()
@@ -703,10 +727,10 @@ func (m *Model) ringAlarm() tea.Cmd {
 	}
 }
 
-// AlarmRinging reports whether the quest alarm is playing.
+// AlarmRinging reports whether an alarm is playing.
 func (m Model) AlarmRinging() bool { return m.alarm != nil }
 
-// StopAlarm silences the quest alarm if it is playing.
+// StopAlarm silences the alarm if one is playing.
 func (m *Model) StopAlarm() {
 	m.alarm.Stop()
 	m.alarm = nil
@@ -1109,14 +1133,26 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 		m.saveCurrentState()
 	}
 
-	// Keep log size bounded
+	m.trimLog()
+	m.refreshHeroCards()
+	if m.DungeonState == "Defeat" {
+		// Party just fell this turn; persist once.
+		m.saveCurrentState()
+	}
+	return tea.Batch(cmds...)
+}
+
+// trimLog keeps the log size bounded.
+func (m *Model) trimLog() {
 	if len(m.LogMessages) > maxLogLines {
 		trim := len(m.LogMessages) - maxLogLines
 		m.LogMessages = m.LogMessages[trim:]
 		m.logsDropped += trim
 	}
+}
 
-	// Refresh UI cards
+// refreshHeroCards copies the party's health, level and status to the UI cards.
+func (m *Model) refreshHeroCards() {
 	var totalCurrentHP, totalMaxHP int
 	for i, h := range m.partyHeroes {
 		totalCurrentHP += h.HP
@@ -1132,11 +1168,6 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 	m.refreshStatusBadges()
 	m.Supplies.CurrentHP = totalCurrentHP
 	m.Supplies.MaxHP = totalMaxHP
-	if m.DungeonState == "Defeat" {
-		// Party just fell this turn; persist once.
-		m.saveCurrentState()
-	}
-	return tea.Batch(cmds...)
 }
 
 func (m *Model) saveCurrentState() {
@@ -1201,8 +1232,12 @@ func (m Model) HelpKeys() []key.Binding {
 			help.Bind("q", "save & return to the hearth"),
 		}
 	}
+	space := "attack / step (skips animation)"
+	if m.Resting() {
+		space = "skip animation"
+	}
 	return []key.Binding{
-		help.Bind("space", "attack / step (skips animation)"),
+		help.Bind("space", space),
 		help.Bind("k/↑", "scroll log up"),
 		help.Bind("j/↓", "scroll log down"),
 		help.Bind("p/esc", "pause menu (esc exits log scroll)"),
@@ -1239,11 +1274,14 @@ func (m Model) view() string {
 	}
 
 	roomName := fmt.Sprintf("Room #%d", m.CurrentRoom)
+	if m.Resting() {
+		roomName = "Camp"
+	}
 	logComp := NewLogComponent(m.Theme, m.LogTitle, m.ProgressData.Destination, roomName, m.displayLogMessages(), containerWidth, m.Height, m.LogScrollOffset)
 	topView := logComp.View()
 	if m.ChapterEnded() {
 		// Same size as the log, so the hero cards below stay in place.
-		topView = NewChapterComponent(m.Theme, m.chapterOptions, m.chapterIdx, containerWidth, lipgloss.Height(topView)).View()
+		topView = NewChapterComponent(m.Theme, m.chapterHeading(), m.chapterOptions, m.chapterIdx, containerWidth, lipgloss.Height(topView)).View()
 	}
 	heroCardsComp := NewHeroCardsComponent(m.Theme, m.Heroes, containerWidth, m.Responsive)
 	suppliesComp := NewSuppliesComponent(m.Theme, m.Supplies, containerWidth, m.Responsive)

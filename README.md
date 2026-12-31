@@ -228,7 +228,7 @@ pomquest -t "5s,3s,10"  # 5s work, 3s rest, 10min long rest
 pomquest -t 5s          # 5s work only
 ```
 
-Times are in the order work, rest, long rest, and later ones can be left out. A plain number is minutes; add `s` for seconds. The work time also applies to a quest in progress, and is saved with it. The rest times are shown on the end of chapter screen, but resting itself is not available yet.
+Times are in the order work, rest, long rest, and later ones can be left out. A plain number is minutes; add `s` for seconds. The work time also applies to a quest in progress, and is saved with it. The rest times are the lengths of the two rests offered at the end of a chapter.
 
 ### Testing
 
@@ -291,7 +291,7 @@ Configuration is stored at `$XDG_CONFIG_HOME/go-cli-template/config.toml` (typic
 | `tmux_inverted` | bool | `false` | Wane the moon (full → new) instead of waxing |
 | `alarm` | bool | `true` | Play an alarm when a quest or rest ends (any key silences it) |
 | `quest_alarm` | string | `""` | Sound for the end of a quest: a file, or a folder to pick a random sound from. Plays via `mpv`, `ffplay`, `paplay`, `afplay`, `play` or `aplay`; empty or unplayable rings the terminal bell. Also set from the settings screen |
-| `rest_alarm` | string | `""` | Same, for the end of a rest (saved, but not played until the rest cycle exists) |
+| `rest_alarm` | string | `""` | Same, for the end of a rest |
 | `list_spacing` | string | `space` | List density: `compact` (title only), `tight` (title + description), `space` (with margins) |
 | `headings` | string | `15` | Heading color |
 | `primary` | string | `02` | Primary accent color |
