@@ -73,6 +73,8 @@ func renderConfigTemplate(cfg domain.Config) string {
 	builder.WriteString("\n# CLI behavior\n")
 	builder.WriteString(fmt.Sprintf("# interactive_default = %t\n", cfg.InteractiveDefault))
 	builder.WriteString(fmt.Sprintf("# char_delay = %d\n", cfg.CharDelay))
+	builder.WriteString("# Timer lengths are not set here. To test with other lengths, use the --time flag:\n")
+	builder.WriteString("#   pomquest --time \"5s,3s,10\"  (work, rest, long rest; minutes, or seconds with an s)\n")
 	builder.WriteString("\n# Tmux\n")
 	builder.WriteString("# Rename the tmux window to the quest clock while questing (no-op outside tmux)\n")
 	builder.WriteString(fmt.Sprintf("# update_tmux_window = %t\n", cfg.UpdateTmuxWindow))

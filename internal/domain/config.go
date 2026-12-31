@@ -31,6 +31,9 @@ type Config struct {
 	// sound from. Empty rings the terminal bell.
 	QuestAlarm string `toml:"quest_alarm"`
 	RestAlarm  string `toml:"rest_alarm"`
+	// Timers come from the --time flag, never from the config file. The rest
+	// lengths are unused until the rest cycle exists.
+	Timers Timers `toml:"-"`
 }
 
 // DefaultConfig returns the default configuration values.

@@ -39,6 +39,7 @@ type Model struct {
 	PartySize        int
 	StatusNotice     string
 	rng              *rand.Rand
+	workSecs         int
 }
 
 // NewModel creates a new path screen instance using default DB path.
@@ -61,6 +62,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		Height:           24,
 		DBPath:           dbPath,
 		rng:              rng,
+		workSecs:         cfg.Timers.Work(),
 	}
 
 	party, err := app.LoadActivePartyFromPath(dbPath)
@@ -218,8 +220,8 @@ func (m Model) confirmPathSelection() (tea.Model, tea.Cmd) {
 	newQuest := app.Quest{
 		Title:        m.SelectedLocation.Name,
 		Biome:        m.SelectedLocation.Biome,
-		PathLength:   1500,
-		TotalSecs:    1500,
+		PathLength:   m.workSecs,
+		TotalSecs:    m.workSecs,
 		ElapsedSecs:  0,
 		CurrentRoom:  1,
 		DungeonState: "Entering",

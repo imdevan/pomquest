@@ -211,7 +211,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 	hazards := "mud, rain"
 
 	currentSecs := 0
-	totalSecs := 1500
+	totalSecs := cfg.Timers.Work()
 	currentRoom := 1
 	dungeonState := "Entering"
 	var questID uint
@@ -229,6 +229,15 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		}
 		if gameState.CurrentQuest.TotalSecs > 0 {
 			totalSecs = gameState.CurrentQuest.TotalSecs
+		}
+		// --time also applies to a quest in progress. If it is already past the
+		// new length its clock starts over, so the timer still runs out. A
+		// quest whose timer has finished is left alone.
+		if work := cfg.Timers.WorkSecs; work > 0 && currentSecs < totalSecs {
+			totalSecs = work
+			if currentSecs >= totalSecs {
+				currentSecs = 0
+			}
 		}
 		if gameState.CurrentQuest.CurrentRoom > 0 {
 			currentRoom = gameState.CurrentQuest.CurrentRoom
@@ -955,7 +964,7 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 	if m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
 		if m.DungeonState != "Completed" {
 			m.DungeonState = "Completed"
-			cmds = append(cmds, m.appendActionLog("🏆 25:00 FOCUS TIMER EXPIRED! Quest completed successfully!"))
+			cmds = append(cmds, m.appendActionLog(fmt.Sprintf("🏆 %s FOCUS TIMER EXPIRED! Quest completed successfully!", formatClock(m.ProgressData.TotalSecs))))
 		}
 		return tea.Batch(cmds...)
 	}

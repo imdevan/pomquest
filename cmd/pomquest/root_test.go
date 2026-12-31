@@ -360,3 +360,31 @@ func TestAppModel_AlarmChosenInSettingsReachesQuest(t *testing.T) {
 		t.Fatalf("expected the choice to be saved, got %v", saved)
 	}
 }
+
+func TestRootCommandRejectsBadTime(t *testing.T) {
+	cmd := newRootCmd()
+	cmd.SetArgs([]string{"-t", "5x"})
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), `invalid time "5x"`) {
+		t.Fatalf("expected an invalid time error, got %v", err)
+	}
+}
+
+func TestAppModel_TimeFlagSetsNewQuestLength(t *testing.T) {
+	cfg := domain.DefaultConfig()
+	cfg.Timers.WorkSecs = 5
+	m := newAppModelWithDB(cfg, filepath.Join(t.TempDir(), "time_flag.db"))
+	// new quest -> party -> provisions -> purchase row -> path -> questing
+	for _, k := range []string{"1", "enter", "k", "enter", "enter"} {
+		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+		if k == "enter" {
+			msg = tea.KeyMsg{Type: tea.KeyEnter}
+		}
+		updated, _ := m.Update(msg)
+		m = updated.(appModel)
+	}
+	if m.state != screenQuesting || m.questing.ProgressData.TotalSecs != 5 {
+		t.Fatalf("state %v, total %ds; want questing with 5s", m.state, m.questing.ProgressData.TotalSecs)
+	}
+}

@@ -38,6 +38,7 @@ var (
 type rootOptions struct {
 	configPath  string
 	showVersion bool
+	times       string
 }
 
 var rootCmd = newRootCmd()
@@ -59,12 +60,20 @@ func newRootCmd() *cobra.Command {
 				cmd.Printf("%s\n", ver)
 				return nil
 			}
-			return runInteractive(cmd, opts, args)
+			var timers domain.Timers
+			if cmd.Flags().Changed("time") {
+				var err error
+				if timers, err = domain.ParseTimers(opts.times); err != nil {
+					return fmt.Errorf("--time: %w", err)
+				}
+			}
+			return runInteractive(cmd, opts, timers)
 		},
 	}
 
 	cmd.Flags().StringVarP(&opts.configPath, "config", "c", "", "config file path")
 	cmd.Flags().BoolVarP(&opts.showVersion, "version", "v", false, "print version information")
+	cmd.Flags().StringVarP(&opts.times, "time", "t", "", "timer lengths for testing: work,rest,long rest in minutes, or seconds with an s suffix (e.g. 5s,3s,10)")
 
 	cmd.AddCommand(newConfigCmd())
 	cmd.AddCommand(newCompletionCmd())
@@ -84,7 +93,7 @@ func resolvedVersion() string {
 	return ver
 }
 
-func runInteractive(cmd *cobra.Command, opts *rootOptions, args []string) error {
+func runInteractive(cmd *cobra.Command, opts *rootOptions, timers domain.Timers) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("failed to get working directory: %w", err)
@@ -100,6 +109,7 @@ func runInteractive(cmd *cobra.Command, opts *rootOptions, args []string) error 
 	if err != nil {
 		cfg = domain.DefaultConfig()
 	}
+	cfg.Timers = timers
 
 	lock, err := app.AcquireInstanceLock(app.DefaultDBPath())
 	if err != nil {

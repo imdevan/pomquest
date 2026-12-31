@@ -19,6 +19,7 @@ pomquest
 | Flag | Type | Description |
 |------|------|-------------|
 | -c, --config | string | config file path |
+| -t, --time | string | timer lengths for testing: work,rest,long rest in minutes, or seconds with an s suffix (e.g. 5s,3s,10) |
 | -v, --version | bool | print version information |
 
 

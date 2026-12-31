@@ -219,6 +219,17 @@ just uninstall       # Remove binary from /usr/local/bin
 just clean           # Remove build artifacts (bin/)
 ```
 
+### Testing with short timers
+
+Use `-t`/`--time` to change the timer lengths for one run:
+
+```bash
+pomquest -t "5s,3s,10"  # 5s work, 3s rest, 10min long rest
+pomquest -t 5s          # 5s work only
+```
+
+Times are in the order work, rest, long rest, and later ones can be left out. A plain number is minutes; add `s` for seconds. The work time also applies to a quest in progress, and is saved with it. The rest times are accepted but have no effect until the rest cycle exists.
+
 ### Testing
 
 ```bash

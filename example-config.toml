@@ -4,6 +4,8 @@ editor = "nvim"
 # CLI behavior
 interactive_default = true
 char_delay = 20
+# Timer lengths are not set here. To test with other lengths, use the --time flag:
+#   pomquest --time "5s,3s,10"  (work, rest, long rest; minutes, or seconds with an s)
 
 # Tmux
 # Rename the tmux window to the quest clock while questing (no-op outside tmux)
