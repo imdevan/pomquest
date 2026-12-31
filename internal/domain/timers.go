@@ -10,6 +10,13 @@ import (
 // DefaultWorkSecs is the length of a quest (work) timer when none is given.
 const DefaultWorkSecs = 25 * 60
 
+// Default lengths of the options at the end of a chapter.
+const (
+	DefaultExploreSecs  = 10 * 60
+	DefaultRestSecs     = 5 * 60
+	DefaultLongRestSecs = 10 * 60
+)
+
 // Timers holds timer lengths in seconds, as given with --time. A zero length
 // was not given, so the default applies.
 type Timers struct {
@@ -24,6 +31,22 @@ func (t Timers) Work() int {
 		return t.WorkSecs
 	}
 	return DefaultWorkSecs
+}
+
+// Rest returns the rest timer length, or the default if none was given.
+func (t Timers) Rest() int {
+	if t.RestSecs > 0 {
+		return t.RestSecs
+	}
+	return DefaultRestSecs
+}
+
+// LongRest returns the long rest timer length, or the default if none was given.
+func (t Timers) LongRest() int {
+	if t.LongRestSecs > 0 {
+		return t.LongRestSecs
+	}
+	return DefaultLongRestSecs
 }
 
 // ParseTimers parses up to three comma-separated lengths, in the order work,

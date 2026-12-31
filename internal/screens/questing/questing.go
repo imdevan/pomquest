@@ -97,6 +97,12 @@ type Model struct {
 	alarmEnabled bool
 	alarmSound   string
 	alarm        *alarm.Player
+	// End of chapter screen (chapter.go). resumeState is the DungeonState to
+	// return to when the party explores on.
+	chapterOptions []ChapterOption
+	chapterIdx     int
+	chapterNotice  string
+	resumeState    string
 }
 
 // NewModel initializes the questing screen using default DB path.
@@ -259,6 +265,13 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		destination = dungeon.GenerateDungeonNameWithRand(rng)
 	}
 
+	// A quest whose timer has finished opens on the end of chapter screen.
+	resumeState := "Entering"
+	if currentSecs >= totalSecs && dungeonState != "Defeat" && dungeonState != "Completed" {
+		resumeState = dungeonState
+		dungeonState = "Completed"
+	}
+
 	progressData := QuestProgressData{
 		Destination: destination,
 		CurrentSecs: currentSecs,
@@ -307,6 +320,9 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		savedLogs:     savedLogs,
 		heroCards:     &heroCardsCache{},
 		supplies:      &suppliesCache{},
+
+		chapterOptions: chapterOptions(cfg.Timers),
+		resumeState:    resumeState,
 	}
 
 	m.refreshStatusBadges()
@@ -381,6 +397,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.quit()
 		}
 		return m, nil
+	}
+
+	if m.ChapterEnded() {
+		if cmd, handled := m.updateChapter(msg); handled {
+			return m, cmd
+		}
 	}
 
 	switch msg := msg.(type) {
@@ -511,7 +533,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.TurnTickSecs++
 
 			var cmd tea.Cmd
-			if m.TurnTickSecs < 3 {
+			if m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
+				cmd = m.advanceDungeonCycle()
+				m.TurnTickSecs = 0
+			} else if m.TurnTickSecs < 3 {
 				m.updatePacingDots()
 			} else {
 				m.updatePacingDots()
@@ -962,11 +987,7 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 		return nil
 	}
 	if m.ProgressData.CurrentSecs >= m.ProgressData.TotalSecs {
-		if m.DungeonState != "Completed" {
-			m.DungeonState = "Completed"
-			cmds = append(cmds, m.appendActionLog(fmt.Sprintf("🏆 %s FOCUS TIMER EXPIRED! Quest completed successfully!", formatClock(m.ProgressData.TotalSecs))))
-		}
-		return tea.Batch(cmds...)
+		return m.endChapter()
 	}
 
 	switch m.DungeonState {
@@ -1171,6 +1192,15 @@ func (m *Model) saveCurrentState() {
 
 // HelpKeys lists every keybinding while questing, shown in the "?" popup.
 func (m Model) HelpKeys() []key.Binding {
+	if m.ChapterEnded() {
+		return []key.Binding{
+			help.Bind("←/→ h/l", "select option"),
+			help.Bind("1-3", "jump to option"),
+			help.Bind("enter/space", "confirm option"),
+			help.Bind("p/esc", "pause menu"),
+			help.Bind("q", "save & return to the hearth"),
+		}
+	}
 	return []key.Binding{
 		help.Bind("space", "attack / step (skips animation)"),
 		help.Bind("k/↑", "scroll log up"),
@@ -1210,6 +1240,11 @@ func (m Model) view() string {
 
 	roomName := fmt.Sprintf("Room #%d", m.CurrentRoom)
 	logComp := NewLogComponent(m.Theme, m.LogTitle, m.ProgressData.Destination, roomName, m.displayLogMessages(), containerWidth, m.Height, m.LogScrollOffset)
+	topView := logComp.View()
+	if m.ChapterEnded() {
+		// Same size as the log, so the hero cards below stay in place.
+		topView = NewChapterComponent(m.Theme, m.chapterOptions, m.chapterIdx, containerWidth, lipgloss.Height(topView)).View()
+	}
 	heroCardsComp := NewHeroCardsComponent(m.Theme, m.Heroes, containerWidth, m.Responsive)
 	suppliesComp := NewSuppliesComponent(m.Theme, m.Supplies, containerWidth, m.Responsive)
 	progressComp := NewTimerComponent(m.Theme, m.ProgressData, containerWidth, m.Responsive)
@@ -1218,13 +1253,15 @@ func (m Model) view() string {
 	if m.AlarmRinging() {
 		questSummary += "\n" + lipgloss.NewStyle().Foreground(m.Theme.TextHighlight).MarginTop(1).
 			Render("🔔 press any key to silence")
+	} else if m.ChapterEnded() {
+		questSummary += "\n" + m.chapterHint()
 	} else if helpView := m.Help.WithTheme(m.Theme).Hint(); helpView != "" {
 		questSummary = questSummary + "\n" + helpView
 	}
 
 	qContainer := NewQuestContainerComponent(m.Theme, containerWidth, m.Responsive)
 	content := qContainer.Render(
-		logComp.View(),
+		topView,
 		m.heroCards.View(heroCardsComp),
 		m.supplies.View(suppliesComp),
 		questSummary,
