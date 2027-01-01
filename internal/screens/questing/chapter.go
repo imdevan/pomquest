@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/pomquest/internal/adapters/mouse"
+	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/dungeon"
 	"github.com/pomquest/internal/ui"
@@ -78,6 +79,7 @@ func (m *Model) endChapter() tea.Cmd {
 	m.resumeState = m.DungeonState
 	m.DungeonState = "Completed"
 	m.restOver = false
+	m.showSummary = true
 	m.chapterIdx = 0
 	logCmd := m.appendActionLog(fmt.Sprintf("🏆 %s FOCUS TIMER EXPIRED! Quest completed successfully!", formatClock(m.ProgressData.TotalSecs)))
 	return tea.Batch(scrollCmd, logCmd)
@@ -86,6 +88,9 @@ func (m *Model) endChapter() tea.Cmd {
 // updateChapter handles input on the end of chapter screen. It reports false
 // for messages the quest screen should handle as usual, such as pause and quit.
 func (m *Model) updateChapter(msg tea.Msg) (tea.Cmd, bool) {
+	if m.showSummary {
+		return nil, m.updateFloorSummary(msg)
+	}
 	n := len(m.chapterOptions)
 	switch msg := msg.(type) {
 	case tea.MouseMsg:
@@ -117,6 +122,28 @@ func (m *Model) updateChapter(msg tea.Msg) (tea.Cmd, bool) {
 	return nil, false
 }
 
+// updateFloorSummary handles input on the floor summary, which comes before the
+// options. It reports false for messages the quest screen should handle.
+func (m *Model) updateFloorSummary(msg tea.Msg) bool {
+	switch msg := msg.(type) {
+	case tea.MouseMsg:
+		if mouse.ParseEvent(msg).Type == mouse.EventClick && mouse.InBounds(floorContinueZoneID, msg) {
+			m.showSummary = false
+		}
+		return true
+
+	case tea.KeyMsg:
+		switch msg.String() {
+		case "enter", " ":
+			m.showSummary = false
+			return true
+		case "up", "down", "k", "j": // would scroll the hidden log
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) confirmChapterOption() tea.Cmd {
 	opt := m.chapterOptions[m.chapterIdx]
 	if opt.Choice == ChapterContinue {
@@ -129,6 +156,7 @@ func (m *Model) confirmChapterOption() tea.Cmd {
 func (m *Model) continueExploring(secs int) tea.Cmd {
 	m.DungeonState = m.resumeState
 	m.restOver = false
+	m.floor = app.FloorSpoils{}
 	m.resetClock(secs)
 	cmd := m.appendActionLog(fmt.Sprintf("🔦 The Party explores deeper into %s...", m.ProgressData.Destination))
 	m.saveCurrentState()
@@ -139,17 +167,20 @@ func (m *Model) continueExploring(secs int) tea.Cmd {
 // selected option, so the screen is usable where a short terminal cuts off
 // the cards.
 func (m Model) chapterHint() string {
+	style := lipgloss.NewStyle().Foreground(m.Theme.Muted).MarginTop(1)
+	if m.showSummary {
+		return style.Render("enter: continue • ?: help")
+	}
 	opt := m.chapterOptions[m.chapterIdx]
-	return lipgloss.NewStyle().Foreground(m.Theme.Muted).MarginTop(1).
-		Render(fmt.Sprintf("←/→: choose • enter: %s (%s) • ?: help", opt.Short, formatLength(opt.Secs)))
+	return style.Render(fmt.Sprintf("←/→: choose • enter: %s (%s) • ?: help", opt.Short, formatLength(opt.Secs)))
 }
 
-// chapterHeading names what just ended.
+// chapterHeading is the title above the options.
 func (m Model) chapterHeading() string {
 	if m.restOver {
 		return "🏕️ End of rest"
 	}
-	return "🏆 End of chapter"
+	return "Choose One"
 }
 
 func chapterZoneID(i int) string { return fmt.Sprintf("chapter_card_%d", i) }

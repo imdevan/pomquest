@@ -16,6 +16,8 @@ type MenuComponent struct {
 	Cursor       int
 	FocusedIndex int
 	Width        int
+	PaddingY     int               // blank rows above and below each choice
+	Align        lipgloss.Position // of the text in each card; left by default
 	Theme        Theme
 }
 
@@ -60,7 +62,8 @@ func (c MenuComponent) View() string {
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(c.Theme.Border).
 		Foreground(c.Theme.Text).
-		Padding(0, 2).
+		Padding(c.PaddingY, 2).
+		Align(c.Align).
 		Width(cardWidth)
 
 	activeStyle := lipgloss.NewStyle().
@@ -68,7 +71,8 @@ func (c MenuComponent) View() string {
 		BorderForeground(c.Theme.Primary).
 		Foreground(c.Theme.Primary).
 		Bold(true).
-		Padding(0, 2).
+		Padding(c.PaddingY, 2).
+		Align(c.Align).
 		Width(cardWidth)
 
 	focusedStyle := lipgloss.NewStyle().
@@ -76,7 +80,8 @@ func (c MenuComponent) View() string {
 		BorderForeground(c.Theme.Primary).
 		Foreground(c.Theme.TextHighlight).
 		Bold(true).
-		Padding(0, 2).
+		Padding(c.PaddingY, 2).
+		Align(c.Align).
 		Width(cardWidth)
 
 	var cards []string

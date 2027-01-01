@@ -103,6 +103,11 @@ type Model struct {
 	chapterOptions []ChapterOption
 	chapterIdx     int
 	resumeState    string
+	// showSummary is set while that screen shows the floor summary
+	// (floor_summary.go), before the options.
+	showSummary bool
+	// floor is what the party has collected and felled since the timer started.
+	floor app.FloorSpoils
 	// restOver is set while that screen follows a rest instead of a quest timer.
 	restOver bool
 	// workSecs is the quest length to go back to when restarting from a rest.
@@ -225,9 +230,11 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 	currentRoom := 1
 	dungeonState := "Entering"
 	var questID uint
+	var floor app.FloorSpoils
 
 	if gameState.CurrentQuest != nil {
 		questID = gameState.CurrentQuest.ID
+		floor = gameState.CurrentQuest.Floor
 		if gameState.CurrentQuest.Title != "" {
 			destination = gameState.CurrentQuest.Title
 		}
@@ -272,6 +279,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 
 	// A quest whose timer has finished opens on the end of chapter screen.
 	resumeState := "Entering"
+	showSummary := dungeonState != stateResting // a finished rest has no summary
 	if currentSecs >= totalSecs && dungeonState != "Defeat" && dungeonState != "Completed" {
 		if dungeonState != stateResting {
 			resumeState = dungeonState
@@ -330,6 +338,8 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 
 		chapterOptions: chapterOptions(cfg.Timers),
 		resumeState:    resumeState,
+		showSummary:    showSummary,
+		floor:          floor,
 		workSecs:       cfg.Timers.Work(),
 	}
 
@@ -658,6 +668,7 @@ func (m *Model) restart() tea.Cmd {
 		secs = m.workSecs // the clock holds the length of the rest
 	}
 	m.restOver = false
+	m.floor = app.FloorSpoils{}
 	m.resetClock(secs)
 	m.CurrentRoom = 1
 	m.DungeonState = "Entering"
@@ -1066,7 +1077,9 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 			}
 		}
 
+		before := m.ActiveMonsters
 		res := dungeon.ExecuteCombatTurnCycle(&m.TurnQueue, &m.CurrentTurnIdx, &m.StepPhase, &m.TurnCycleState, m.partyHeroes, &m.ActiveMonsters, m.rng)
+		m.recordFelled(before)
 		if res.ActiveHeroIdx >= 0 {
 			for i := range m.Heroes {
 				m.Heroes[i].IsActive = (i == res.ActiveHeroIdx)
@@ -1110,6 +1123,8 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 
 		m.Supplies.Coins += gold
 		m.Supplies.Loot += loot
+		m.floor.Coins += gold
+		m.floor.Loot += loot
 
 		for i := range m.partyHeroes {
 			if !m.partyHeroes[i].IsDead && m.partyHeroes[i].HP > 0 {
@@ -1126,7 +1141,7 @@ func (m *Model) advanceDungeonCycle() tea.Cmd {
 
 		cmds = append(cmds, m.appendActionLog(fmt.Sprintf("✨ Room #%d Cleared!", m.CurrentRoom)))
 
-		cmds = append(cmds, m.appendActionLog(fmt.Sprintf("🎁 Party gains +%d Gold, +%d XP, and +1 Loot!", gold, xp)))
+		cmds = append(cmds, m.appendActionLog(fmt.Sprintf("🎁 Party gains +%d Gold, +%d XP, and +%d Loot!", gold, xp, loot)))
 		m.CurrentRoom++
 		m.DungeonState = "Entering"
 		m.TurnPhase = "hero"
@@ -1195,6 +1210,7 @@ func (m *Model) saveCurrentState() {
 		CurrentRoom:  m.CurrentRoom,
 		DungeonState: m.DungeonState,
 		Status:       status,
+		Floor:        m.floor,
 	}
 	quest.ID = m.QuestID
 
@@ -1223,6 +1239,13 @@ func (m *Model) saveCurrentState() {
 
 // HelpKeys lists every keybinding while questing, shown in the "?" popup.
 func (m Model) HelpKeys() []key.Binding {
+	if m.ChapterEnded() && m.showSummary {
+		return []key.Binding{
+			help.Bind("enter/space", "continue"),
+			help.Bind("p/esc", "pause menu"),
+			help.Bind("q", "save & return to the hearth"),
+		}
+	}
 	if m.ChapterEnded() {
 		return []key.Binding{
 			help.Bind("←/→ h/l", "select option"),
@@ -1281,7 +1304,12 @@ func (m Model) view() string {
 	topView := logComp.View()
 	if m.ChapterEnded() {
 		// Same size as the log, so the hero cards below stay in place.
-		topView = NewChapterComponent(m.Theme, m.chapterHeading(), m.chapterOptions, m.chapterIdx, containerWidth, lipgloss.Height(topView)).View()
+		height := lipgloss.Height(topView)
+		if m.showSummary {
+			topView = NewFloorSummaryComponent(m.Theme, m.floor, containerWidth, height).View()
+		} else {
+			topView = NewChapterComponent(m.Theme, m.chapterHeading(), m.chapterOptions, m.chapterIdx, containerWidth, height).View()
+		}
 	}
 	heroCardsComp := NewHeroCardsComponent(m.Theme, m.Heroes, containerWidth, m.Responsive)
 	suppliesComp := NewSuppliesComponent(m.Theme, m.Supplies, containerWidth, m.Responsive)

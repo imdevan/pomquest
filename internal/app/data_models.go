@@ -158,6 +158,33 @@ type Quest struct {
 	Status          string `gorm:"size:32;default:'Available'"` // Available, Active, Completed, Failed
 	Difficulty      int    `gorm:"default:1"`
 	RewardGold      int    `gorm:"default:0"`
+	// Floor is stored as JSON and starts over with each exploring timer.
+	Floor FloorSpoils `gorm:"serializer:json"`
+}
+
+// FloorSpoils is what the party has collected and felled on the current floor.
+type FloorSpoils struct {
+	Coins  int
+	Loot   int
+	Felled []FelledEnemy
+}
+
+// FelledEnemy counts the monsters of one kind felled on a floor.
+type FelledEnemy struct {
+	Name  string
+	Icon  string
+	Count int
+}
+
+// AddFelled counts a felled monster.
+func (f *FloorSpoils) AddFelled(mon Monster) {
+	for i := range f.Felled {
+		if f.Felled[i].Name == mon.Name {
+			f.Felled[i].Count++
+			return
+		}
+	}
+	f.Felled = append(f.Felled, FelledEnemy{Name: mon.Name, Icon: mon.Icon, Count: 1})
 }
 
 // Location represents a biome or destination.

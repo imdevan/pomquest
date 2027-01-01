@@ -66,6 +66,7 @@ func (m *Model) endRest() tea.Cmd {
 	dungeon.ResetAbilities(m.partyHeroes)
 	m.DungeonState = "Completed"
 	m.restOver = true
+	m.showSummary = false
 	m.chapterIdx = 0
 	logCmd := m.appendActionLog(fmt.Sprintf("☀️ %s of rest is over. The Party's abilities are ready again!", formatLength(m.ProgressData.TotalSecs)))
 	m.trimLog()

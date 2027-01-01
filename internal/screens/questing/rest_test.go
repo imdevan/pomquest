@@ -19,6 +19,7 @@ func rest(t *testing.T, option rune, alarm bool) Model {
 	m := finishQuest(t, alarm)
 	m.StopAlarm()
 	rung = nil
+	m = update(m, tea.KeyMsg{Type: tea.KeyEnter}) // past the floor summary
 	return update(update(m, runeKey(option)), tea.KeyMsg{Type: tea.KeyEnter})
 }
 
@@ -42,7 +43,7 @@ func TestRestStartsWithChosenLength(t *testing.T) {
 			t.Errorf("option %c: state %q, clock %d/%d, want Resting 0/%d", option, m.DungeonState, p.CurrentSecs, p.TotalSecs, secs)
 		}
 		view := m.View()
-		if !strings.Contains(view, "makes camp") || !strings.Contains(view, "Camp") || strings.Contains(view, "End of chapter") {
+		if !strings.Contains(view, "makes camp") || !strings.Contains(view, "Camp") || strings.Contains(view, "Choose One") {
 			t.Errorf("option %c: expected the rest scene in the log", option)
 		}
 	}
@@ -96,6 +97,7 @@ func TestStatusFromRestCarriesIntoFight(t *testing.T) {
 	m.DungeonState = "Fighting"
 	m.ActiveMonsters = []app.Monster{{Creature: app.Creature{Noun: app.Noun{Name: "bat"}, HP: 3, MaxHP: 3}}}
 	m.endChapter()
+	m = update(m, tea.KeyMsg{Type: tea.KeyEnter})
 	m = update(update(m, runeKey('2')), tea.KeyMsg{Type: tea.KeyEnter})
 	dungeon.ApplyStatus(&m.partyHeroes[0].Creature, sacred_texts.StatusHarmony, 3)
 	m = tickRestToEnd(t, m)

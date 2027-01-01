@@ -29,8 +29,12 @@ func TestTimerEndShowsChapterScreen(t *testing.T) {
 	if !m.ChapterEnded() {
 		t.Fatalf("expected the chapter to end, state %q", m.DungeonState)
 	}
+	if view := m.View(); !strings.Contains(view, "Floor cleared") || strings.Contains(view, "Choose One") {
+		t.Error("expected the floor summary before the options")
+	}
+	m = update(m, tea.KeyMsg{Type: tea.KeyEnter})
 	view := m.View()
-	for _, want := range []string{"End of chapter", "continue", "exploring", "10 min", "deep rest", "5 min", m.Heroes[0].Name} {
+	for _, want := range []string{"Choose One", "continue", "exploring", "10 min", "deep rest", "5 min", m.Heroes[0].Name} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view is missing %q", want)
 		}
@@ -51,8 +55,12 @@ func TestChapterScreenKeepsLayout(t *testing.T) {
 		log := mouse.Scan(m.View())
 		m.DungeonState = "Completed"
 		chapter := mouse.Scan(m.View())
-		if lipgloss.Height(chapter) != lipgloss.Height(log) || lipgloss.Width(chapter) != lipgloss.Width(log) {
-			t.Errorf("%v: chapter is %dx%d, log is %dx%d", size, lipgloss.Width(chapter), lipgloss.Height(chapter), lipgloss.Width(log), lipgloss.Height(log))
+		m.showSummary = !m.showSummary
+		other := mouse.Scan(m.View())
+		for _, view := range []string{chapter, other} {
+			if lipgloss.Height(view) != lipgloss.Height(log) || lipgloss.Width(view) != lipgloss.Width(log) {
+				t.Errorf("%v: chapter is %dx%d, log is %dx%d", size, lipgloss.Width(view), lipgloss.Height(view), lipgloss.Width(log), lipgloss.Height(log))
+			}
 		}
 	}
 }
@@ -63,6 +71,7 @@ func TestContinueExploringResumesFight(t *testing.T) {
 	m.ActiveMonsters = []app.Monster{{Creature: app.Creature{Noun: app.Noun{Name: "bat"}, HP: 3, MaxHP: 3}}}
 	m.endChapter()
 
+	m = update(m, tea.KeyMsg{Type: tea.KeyEnter}) // past the summary
 	m = update(m, tea.KeyMsg{Type: tea.KeyEnter})
 	if m.ChapterEnded() || m.DungeonState != "Fighting" || len(m.ActiveMonsters) != 1 {
 		t.Fatalf("expected the fight to resume, got %q with %d monsters", m.DungeonState, len(m.ActiveMonsters))
@@ -80,7 +89,7 @@ func TestContinueExploringResumesFight(t *testing.T) {
 }
 
 func TestChapterSelection(t *testing.T) {
-	m := finishQuest(t, false)
+	m := update(finishQuest(t, false), tea.KeyMsg{Type: tea.KeyEnter})
 	if m = update(m, tea.KeyMsg{Type: tea.KeyLeft}); m.chapterIdx != 2 {
 		t.Fatalf("expected left to wrap to the last option, got %d", m.chapterIdx)
 	}
