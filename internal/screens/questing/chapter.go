@@ -105,7 +105,7 @@ func (m *Model) endChapter() tea.Cmd {
 // for messages the quest screen should handle as usual, such as pause and quit.
 func (m *Model) updateChapter(msg tea.Msg) (tea.Cmd, bool) {
 	if m.showSummary {
-		return nil, m.updateFloorSummary(msg)
+		return nil, m.updateSummary(msg)
 	}
 	n := len(m.options())
 	switch msg := msg.(type) {
@@ -140,12 +140,12 @@ func (m *Model) updateChapter(msg tea.Msg) (tea.Cmd, bool) {
 	return nil, false
 }
 
-// updateFloorSummary handles input on the floor summary, which comes before the
-// options. It reports false for messages the quest screen should handle.
-func (m *Model) updateFloorSummary(msg tea.Msg) bool {
+// updateSummary handles input on the floor or rest summary, which comes before
+// the options. It reports false for messages the quest screen should handle.
+func (m *Model) updateSummary(msg tea.Msg) bool {
 	switch msg := msg.(type) {
 	case tea.MouseMsg:
-		if mouse.ParseEvent(msg).Type == mouse.EventClick && mouse.InBounds(floorContinueZoneID, msg) {
+		if mouse.ParseEvent(msg).Type == mouse.EventClick && mouse.InBounds(summaryContinueZoneID, msg) {
 			m.showSummary = false
 		}
 		return true

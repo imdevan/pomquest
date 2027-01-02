@@ -103,11 +103,13 @@ type Model struct {
 	// return to when the party explores on.
 	chapterIdx  int
 	resumeState string
-	// showSummary is set while that screen shows the floor summary
-	// (floor_summary.go), before the options.
+	// showSummary is set while that screen shows the floor or rest summary
+	// (summary.go), before the options.
 	showSummary bool
 	// floor is what the party has collected and felled since the timer started.
 	floor app.FloorSpoils
+	// rest is what the party has gained during the current or last rest.
+	rest app.RestTally
 	// restOver is set while that screen follows a rest instead of a quest timer.
 	restOver bool
 	// timers are the lengths of the options on that screen, and of the quest to
@@ -232,10 +234,12 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 	dungeonState := "Entering"
 	var questID uint
 	var floor app.FloorSpoils
+	var rest app.RestTally
 
 	if gameState.CurrentQuest != nil {
 		questID = gameState.CurrentQuest.ID
 		floor = gameState.CurrentQuest.Floor
+		rest = gameState.CurrentQuest.Rest
 		if gameState.CurrentQuest.Title != "" {
 			destination = gameState.CurrentQuest.Title
 		}
@@ -280,7 +284,6 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 
 	// A quest whose timer has finished opens on the end of chapter screen.
 	resumeState := "Entering"
-	showSummary := dungeonState != stateResting // a finished rest has no summary
 	restOver := false
 	if currentSecs >= totalSecs && dungeonState != "Defeat" && dungeonState != "Completed" {
 		if dungeonState == stateResting {
@@ -341,8 +344,9 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		supplies:      &suppliesCache{},
 
 		resumeState: resumeState,
-		showSummary: showSummary,
+		showSummary: true,
 		floor:       floor,
+		rest:        rest,
 		restOver:    restOver,
 		timers:      cfg.Timers,
 	}
@@ -1226,6 +1230,7 @@ func (m *Model) saveCurrentState() {
 		DungeonState: m.DungeonState,
 		Status:       status,
 		Floor:        m.floor,
+		Rest:         m.rest,
 	}
 	quest.ID = m.QuestID
 
@@ -1320,8 +1325,10 @@ func (m Model) view() string {
 	if m.ChapterEnded() {
 		// Same size as the log, so the hero cards below stay in place.
 		height := lipgloss.Height(topView)
-		if m.showSummary {
-			topView = NewFloorSummaryComponent(m.Theme, m.floor, containerWidth, height).View()
+		if m.showSummary && m.restOver {
+			topView = NewRestSummary(m.Theme, m.rest, m.partyHeroes, m.ProgressData.TotalSecs, containerWidth, height).View()
+		} else if m.showSummary {
+			topView = NewFloorSummary(m.Theme, m.floor, containerWidth, height).View()
 		} else {
 			topView = NewChapterComponent(m.Theme, m.chapterHeading(), m.options(), m.chapterIdx, containerWidth, height).View()
 		}

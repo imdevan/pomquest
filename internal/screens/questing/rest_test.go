@@ -59,8 +59,8 @@ func TestRestHealsAndReadiesAbilities(t *testing.T) {
 	m.partyHeroes[0].HP = 1
 	m = tickRestToEnd(t, m)
 
-	if !m.ChapterEnded() || !strings.Contains(m.View(), "End of rest") {
-		t.Fatalf("expected the options after a rest, state %q", m.DungeonState)
+	if !m.ChapterEnded() || !strings.Contains(m.View(), "Rested for 10 min") {
+		t.Fatalf("expected the summary after a rest, state %q", m.DungeonState)
 	}
 	if hp := m.partyHeroes[0].HP; hp <= 1 || m.Heroes[0].HP != hp {
 		t.Errorf("hero has %d HP and their card shows %d, want more than 1 on both", hp, m.Heroes[0].HP)
@@ -76,7 +76,7 @@ func TestRestHealsAndReadiesAbilities(t *testing.T) {
 }
 
 func TestEndOfRestOptions(t *testing.T) {
-	m := tickRestToEnd(t, rest(t, '3', false))
+	m := update(tickRestToEnd(t, rest(t, '3', false)), tea.KeyMsg{Type: tea.KeyEnter}) // past the summary
 	m.SetDimensions(140, 60)
 	view := m.View()
 	for _, want := range []string{"End of rest", "next floor", "25 min", "resting", "5 min"} {
@@ -97,7 +97,7 @@ func TestEndOfRestOptions(t *testing.T) {
 		if p := m.ProgressData; !m.Resting() || p.CurrentSecs != 0 || p.TotalSecs != domain.DefaultRestSecs {
 			t.Fatalf("state %q, clock %d/%d, want Resting 0/300", m.DungeonState, p.CurrentSecs, p.TotalSecs)
 		}
-		m = tickRestToEnd(t, m)
+		m = update(tickRestToEnd(t, m), tea.KeyMsg{Type: tea.KeyEnter})
 		if !m.ChapterEnded() || m.chapterIdx != 0 || len(m.options()) != 2 {
 			t.Fatalf("expected the end of rest options again, state %q", m.DungeonState)
 		}
@@ -127,9 +127,12 @@ func TestEndOfRestKeepsLayout(t *testing.T) {
 		m.DungeonState = "Fighting"
 		log := mouse.Scan(m.View())
 		m.DungeonState = "Completed"
-		view := mouse.Scan(m.View())
-		if lipgloss.Height(view) != lipgloss.Height(log) || lipgloss.Width(view) != lipgloss.Width(log) {
-			t.Errorf("%v: end of rest is %dx%d, log is %dx%d", size, lipgloss.Width(view), lipgloss.Height(view), lipgloss.Width(log), lipgloss.Height(log))
+		for _, summary := range []bool{true, false} {
+			m.showSummary = summary
+			view := mouse.Scan(m.View())
+			if lipgloss.Height(view) != lipgloss.Height(log) || lipgloss.Width(view) != lipgloss.Width(log) {
+				t.Errorf("%v: end of rest is %dx%d, log is %dx%d", size, lipgloss.Width(view), lipgloss.Height(view), lipgloss.Width(log), lipgloss.Height(log))
+			}
 		}
 	}
 }
@@ -161,7 +164,7 @@ func TestStatusFromRestCarriesIntoFight(t *testing.T) {
 	m = update(m, tea.KeyMsg{Type: tea.KeyEnter})
 	m = update(update(m, runeKey('2')), tea.KeyMsg{Type: tea.KeyEnter})
 	dungeon.ApplyStatus(&m.partyHeroes[0].Creature, sacred_texts.StatusHarmony, 3)
-	m = tickRestToEnd(t, m)
+	m = update(tickRestToEnd(t, m), tea.KeyMsg{Type: tea.KeyEnter}) // past the summary
 
 	m = update(m, tea.KeyMsg{Type: tea.KeyEnter})
 	if m.DungeonState != "Fighting" || len(m.ActiveMonsters) != 1 {
@@ -188,6 +191,7 @@ func TestSavedRestResumes(t *testing.T) {
 	m.endChapter()
 	m.startRest(300)
 	m.ProgressData.CurrentSecs = 100
+	m.rest.AddHealed("Bram", 2)
 	m.saveCurrentState()
 
 	party, _ := app.LoadActivePartyFromPath(dbPath)
@@ -199,6 +203,9 @@ func TestSavedRestResumes(t *testing.T) {
 	m = NewModelWithDBPath(cfg, dbPath)
 	if p := m.ProgressData; !m.Resting() || p.CurrentSecs != 100 || p.TotalSecs != 300 {
 		t.Fatalf("state %q, clock %d/%d, want Resting 100/300", m.DungeonState, p.CurrentSecs, p.TotalSecs)
+	}
+	if m.rest.Healed["Bram"] != 2 {
+		t.Errorf("resumed with tally %+v", m.rest)
 	}
 	if m.resumeState != "Entering" {
 		t.Errorf("resumes %q, want Entering", m.resumeState)

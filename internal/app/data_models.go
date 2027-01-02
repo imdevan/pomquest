@@ -160,6 +160,21 @@ type Quest struct {
 	RewardGold      int    `gorm:"default:0"`
 	// Floor is stored as JSON and starts over with each exploring timer.
 	Floor FloorSpoils `gorm:"serializer:json"`
+	// Rest is stored as JSON and starts over with each rest.
+	Rest RestTally `gorm:"serializer:json"`
+}
+
+// RestTally is what the party has gained during the current rest.
+type RestTally struct {
+	Healed map[string]int // health recovered, by hero name
+}
+
+// AddHealed counts health recovered by a hero.
+func (r *RestTally) AddHealed(name string, hp int) {
+	if r.Healed == nil {
+		r.Healed = map[string]int{}
+	}
+	r.Healed[name] += hp
 }
 
 // FloorSpoils is what the party has collected and felled on the current floor.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pomquest/internal/adapters/mouse"
 	"github.com/pomquest/internal/app"
+	"github.com/pomquest/internal/ui"
 )
 
 func monster(name string, hp int) app.Monster {
@@ -68,7 +69,7 @@ func TestFloorSummaryContinueClick(t *testing.T) {
 	mouse.Scan(m.View())
 	var z *zone.ZoneInfo
 	for range 50 { // zones register in the background
-		if z = zone.Get(floorContinueZoneID); !z.IsZero() {
+		if z = zone.Get(summaryContinueZoneID); !z.IsZero() {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -94,7 +95,7 @@ func TestFloorSummaryFits(t *testing.T) {
 	}
 	for _, f := range []app.FloorSpoils{{}, floor} {
 		for _, size := range [][2]int{{96, 18}, {58, 12}, {58, 8}, {58, 7}, {58, 5}, {40, 4}} {
-			view := mouse.Scan(FloorSummaryComponent{floor: f, width: size[0], height: size[1]}.View())
+			view := mouse.Scan(NewFloorSummary(ui.Theme{}, f, size[0], size[1]).View())
 			if lipgloss.Height(view) != size[1] || lipgloss.Width(view) != size[0] || !strings.Contains(view, "Continue") {
 				t.Errorf("%v: rendered %dx%d:\n%s", size, lipgloss.Width(view), lipgloss.Height(view), view)
 			}
