@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
+	"github.com/pomquest/internal/adapters/mouse"
 	"github.com/pomquest/internal/app"
 	"github.com/pomquest/internal/domain"
 	"github.com/pomquest/internal/dungeon"
@@ -73,6 +75,65 @@ func TestRestHealsAndReadiesAbilities(t *testing.T) {
 	}
 }
 
+func TestEndOfRestOptions(t *testing.T) {
+	m := tickRestToEnd(t, rest(t, '3', false))
+	m.SetDimensions(140, 60)
+	view := m.View()
+	for _, want := range []string{"End of rest", "next floor", "25 min", "resting", "5 min"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view is missing %q", want)
+		}
+	}
+	if strings.Contains(view, "deep rest") || strings.Contains(view, "exploring") {
+		t.Error("expected only the end of rest options")
+	}
+	if m = update(m, runeKey('3')); m.chapterIdx != 0 {
+		t.Errorf("3 selected option %d, want it ignored", m.chapterIdx)
+	}
+
+	// Rest again, as often as the player likes.
+	for range 2 {
+		m = update(update(m, runeKey('2')), tea.KeyMsg{Type: tea.KeyEnter})
+		if p := m.ProgressData; !m.Resting() || p.CurrentSecs != 0 || p.TotalSecs != domain.DefaultRestSecs {
+			t.Fatalf("state %q, clock %d/%d, want Resting 0/300", m.DungeonState, p.CurrentSecs, p.TotalSecs)
+		}
+		m = tickRestToEnd(t, m)
+		if !m.ChapterEnded() || m.chapterIdx != 0 || len(m.options()) != 2 {
+			t.Fatalf("expected the end of rest options again, state %q", m.DungeonState)
+		}
+	}
+
+	m = update(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if p := m.ProgressData; m.ChapterEnded() || m.Resting() || p.CurrentSecs != 0 || p.TotalSecs != domain.DefaultWorkSecs {
+		t.Fatalf("state %q, clock %d/%d, want a new work timer", m.DungeonState, p.CurrentSecs, p.TotalSecs)
+	}
+	m.endChapter()
+	if len(m.options()) != 3 {
+		t.Error("expected the end of chapter options after the next floor")
+	}
+}
+
+func TestEndOfRestLengthsFromTimers(t *testing.T) {
+	opts := restOptions(domain.Timers{WorkSecs: 5, RestSecs: 3})
+	if opts[0].Secs != 5 || opts[1].Secs != 3 {
+		t.Errorf("got %ds and %ds, want 5s and 3s", opts[0].Secs, opts[1].Secs)
+	}
+}
+
+func TestEndOfRestKeepsLayout(t *testing.T) {
+	m := tickRestToEnd(t, rest(t, '2', false))
+	for _, size := range [][2]int{{58, 24}, {80, 24}, {80, 34}, {80, 38}, {100, 40}, {140, 60}} {
+		m.SetDimensions(size[0], size[1])
+		m.DungeonState = "Fighting"
+		log := mouse.Scan(m.View())
+		m.DungeonState = "Completed"
+		view := mouse.Scan(m.View())
+		if lipgloss.Height(view) != lipgloss.Height(log) || lipgloss.Width(view) != lipgloss.Width(log) {
+			t.Errorf("%v: end of rest is %dx%d, log is %dx%d", size, lipgloss.Width(view), lipgloss.Height(view), lipgloss.Width(log), lipgloss.Height(log))
+		}
+	}
+}
+
 func TestShortRestHasEncounters(t *testing.T) {
 	m := rest(t, '2', false)
 	m.ProgressData.TotalSecs = 3
@@ -109,8 +170,8 @@ func TestStatusFromRestCarriesIntoFight(t *testing.T) {
 	if !dungeon.HasStatus(m.partyHeroes[0].Creature, sacred_texts.StatusHarmony) {
 		t.Error("expected the effect to still be there")
 	}
-	if m.restOver || m.ProgressData.TotalSecs != domain.DefaultExploreSecs {
-		t.Error("expected a new exploring timer")
+	if m.restOver || m.ProgressData.TotalSecs != domain.DefaultWorkSecs {
+		t.Error("expected a new work timer")
 	}
 }
 

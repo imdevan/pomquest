@@ -101,9 +101,8 @@ type Model struct {
 	alarm        *alarm.Player
 	// End of chapter screen (chapter.go). resumeState is the DungeonState to
 	// return to when the party explores on.
-	chapterOptions []ChapterOption
-	chapterIdx     int
-	resumeState    string
+	chapterIdx  int
+	resumeState string
 	// showSummary is set while that screen shows the floor summary
 	// (floor_summary.go), before the options.
 	showSummary bool
@@ -111,8 +110,9 @@ type Model struct {
 	floor app.FloorSpoils
 	// restOver is set while that screen follows a rest instead of a quest timer.
 	restOver bool
-	// workSecs is the quest length to go back to when restarting from a rest.
-	workSecs int
+	// timers are the lengths of the options on that screen, and of the quest to
+	// go back to when restarting from a rest.
+	timers domain.Timers
 }
 
 // NewModel initializes the questing screen using default DB path.
@@ -281,8 +281,11 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 	// A quest whose timer has finished opens on the end of chapter screen.
 	resumeState := "Entering"
 	showSummary := dungeonState != stateResting // a finished rest has no summary
+	restOver := false
 	if currentSecs >= totalSecs && dungeonState != "Defeat" && dungeonState != "Completed" {
-		if dungeonState != stateResting {
+		if dungeonState == stateResting {
+			restOver = true
+		} else {
 			resumeState = dungeonState
 		}
 		dungeonState = "Completed"
@@ -337,11 +340,11 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 		heroCards:     &heroCardsCache{},
 		supplies:      &suppliesCache{},
 
-		chapterOptions: chapterOptions(cfg.Timers),
-		resumeState:    resumeState,
-		showSummary:    showSummary,
-		floor:          floor,
-		workSecs:       cfg.Timers.Work(),
+		resumeState: resumeState,
+		showSummary: showSummary,
+		floor:       floor,
+		restOver:    restOver,
+		timers:      cfg.Timers,
 	}
 
 	m.refreshStatusBadges()
@@ -666,7 +669,7 @@ func (m *Model) restart() tea.Cmd {
 	m.Paused = false
 	secs := m.ProgressData.TotalSecs
 	if m.Resting() || m.restOver {
-		secs = m.workSecs // the clock holds the length of the rest
+		secs = m.timers.Work() // the clock holds the length of the rest
 	}
 	m.restOver = false
 	m.floor = app.FloorSpoils{}
@@ -1261,7 +1264,7 @@ func (m Model) HelpKeys() []key.Binding {
 	if m.ChapterEnded() {
 		return []key.Binding{
 			help.Bind("←/→ h/l", "select option"),
-			help.Bind("1-3", "jump to option"),
+			help.Bind(fmt.Sprintf("1-%d", len(m.options())), "jump to option"),
 			help.Bind("enter/space", "confirm option"),
 			help.Bind("p/esc", "pause menu"),
 			help.Bind("q", "save & return to the hearth"),
@@ -1320,7 +1323,7 @@ func (m Model) view() string {
 		if m.showSummary {
 			topView = NewFloorSummaryComponent(m.Theme, m.floor, containerWidth, height).View()
 		} else {
-			topView = NewChapterComponent(m.Theme, m.chapterHeading(), m.chapterOptions, m.chapterIdx, containerWidth, height).View()
+			topView = NewChapterComponent(m.Theme, m.chapterHeading(), m.options(), m.chapterIdx, containerWidth, height).View()
 		}
 	}
 	heroCardsComp := NewHeroCardsComponent(m.Theme, m.Heroes, containerWidth, m.Responsive)

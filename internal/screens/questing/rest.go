@@ -26,10 +26,14 @@ func (m Model) Resting() bool { return m.DungeonState == stateResting }
 // startRest makes camp for secs. resumeState is kept, so that exploring on
 // afterwards picks up from where the chapter ended.
 func (m *Model) startRest(secs int) tea.Cmd {
+	log := "🏕️ The Party makes camp and settles in to rest..."
+	if m.restOver {
+		log = "🏕️ The Party stays at camp and rests a while longer..."
+	}
 	m.DungeonState = stateResting
 	m.restOver = false
 	m.resetClock(secs)
-	cmd := m.appendActionLog("🏕️ The Party makes camp and settles in to rest...")
+	cmd := m.appendActionLog(log)
 	m.saveCurrentState()
 	return tea.Batch(cmd, m.tmuxCmd())
 }
@@ -57,10 +61,8 @@ func (m *Model) tickRest() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// endRest readies the party's abilities and asks what to do next.
-//
-// TODO(feature 9): the end of rest scene has its own two options. Until then
-// this goes back to the end of chapter options.
+// endRest readies the party's abilities and asks whether to move on to the next
+// floor or keep resting (restOptions).
 func (m *Model) endRest() tea.Cmd {
 	scrollCmd := m.exitScrollMode()
 	dungeon.ResetAbilities(m.partyHeroes)

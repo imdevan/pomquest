@@ -228,7 +228,7 @@ pomquest -t "5s,3s,10"  # 5s work, 3s rest, 10min long rest
 pomquest -t 5s          # 5s work only
 ```
 
-Times are in the order work, rest, long rest, and later ones can be left out. A plain number is minutes; add `s` for seconds. The work time also applies to a quest in progress, and is saved with it. The rest times are the lengths of the two rests offered at the end of a chapter.
+Times are in the order work, rest, long rest, and later ones can be left out. A plain number is minutes; add `s` for seconds. The work time also applies to a quest in progress, and is saved with it. The rest times are the lengths of the two rests offered at the end of a chapter. Once a rest is over, continuing to the next floor uses the work time and continuing to rest uses the rest time.
 
 ### Testing
 

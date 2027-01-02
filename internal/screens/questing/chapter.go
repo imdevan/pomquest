@@ -49,6 +49,22 @@ func chapterOptions(t domain.Timers) []ChapterOption {
 	}
 }
 
+// restOptions are the options once a rest is over.
+func restOptions(t domain.Timers) []ChapterOption {
+	return []ChapterOption{
+		{ChapterContinue, "continue to next floor", "next floor", t.Work()},
+		{ChapterRest, "continue resting", "keep resting", t.Rest()},
+	}
+}
+
+// options returns the cards on the end of chapter screen.
+func (m Model) options() []ChapterOption {
+	if m.restOver {
+		return restOptions(m.timers)
+	}
+	return chapterOptions(m.timers)
+}
+
 // formatLength formats a timer length, such as "10 min" or "5s".
 func formatLength(secs int) string {
 	switch {
@@ -91,11 +107,11 @@ func (m *Model) updateChapter(msg tea.Msg) (tea.Cmd, bool) {
 	if m.showSummary {
 		return nil, m.updateFloorSummary(msg)
 	}
-	n := len(m.chapterOptions)
+	n := len(m.options())
 	switch msg := msg.(type) {
 	case tea.MouseMsg:
 		if mouse.ParseEvent(msg).Type == mouse.EventClick {
-			for i := range m.chapterOptions {
+			for i := range n {
 				if mouse.InBounds(chapterZoneID(i), msg) {
 					m.chapterIdx = i
 					return m.confirmChapterOption(), true
@@ -111,7 +127,9 @@ func (m *Model) updateChapter(msg tea.Msg) (tea.Cmd, bool) {
 		case "right", "l", "down", "j":
 			m.chapterIdx = (m.chapterIdx + 1) % n
 		case "1", "2", "3":
-			m.chapterIdx = int(msg.String()[0] - '1')
+			if i := int(msg.String()[0] - '1'); i < n {
+				m.chapterIdx = i
+			}
 		case "enter", " ":
 			return m.confirmChapterOption(), true
 		default:
@@ -145,7 +163,7 @@ func (m *Model) updateFloorSummary(msg tea.Msg) bool {
 }
 
 func (m *Model) confirmChapterOption() tea.Cmd {
-	opt := m.chapterOptions[m.chapterIdx]
+	opt := m.options()[m.chapterIdx]
 	if opt.Choice == ChapterContinue {
 		return m.continueExploring(opt.Secs)
 	}
@@ -171,7 +189,7 @@ func (m Model) chapterHint() string {
 	if m.showSummary {
 		return style.Render("enter: continue • ?: help")
 	}
-	opt := m.chapterOptions[m.chapterIdx]
+	opt := m.options()[m.chapterIdx]
 	return style.Render(fmt.Sprintf("←/→: choose • enter: %s (%s) • ?: help", opt.Short, formatLength(opt.Secs)))
 }
 
