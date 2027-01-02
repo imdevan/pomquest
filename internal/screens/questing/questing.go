@@ -22,6 +22,7 @@ import (
 	"github.com/pomquest/internal/ui/dice_animation"
 	"github.com/pomquest/internal/ui/help"
 	"github.com/pomquest/internal/ui/pause"
+	"github.com/rivo/uniseg"
 )
 
 var AnimDuration = 500 * time.Millisecond
@@ -989,6 +990,20 @@ func (m *Model) appendActionLog(msg string) tea.Cmd {
 	return nil
 }
 
+// typedPrefix returns the first n runes of s, extended to the end of the
+// character they stop in. Half an emoji can be a different width on screen
+// than measured (🖐 without its variation selector), which wraps the line and
+// shifts everything drawn below it.
+func typedPrefix(s string, n int) string {
+	g := uniseg.NewGraphemes(s)
+	end := 0
+	for n > 0 && g.Next() {
+		n -= len(g.Runes())
+		_, end = g.Positions()
+	}
+	return s[:end]
+}
+
 func (m Model) displayLogMessages() []string {
 	if len(m.LogMessages) == 0 {
 		return m.LogMessages
@@ -998,10 +1013,7 @@ func (m Model) displayLogMessages() []string {
 	copy(display, m.LogMessages)
 
 	if m.isTyping {
-		runes := []rune(m.activeAction)
-		if m.activeCharIdx < len(runes) {
-			display[len(display)-1] = string(runes[:m.activeCharIdx])
-		}
+		display[len(display)-1] = typedPrefix(m.activeAction, m.activeCharIdx)
 	}
 
 	if m.activeDiceAnimator != nil {

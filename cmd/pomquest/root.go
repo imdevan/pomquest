@@ -356,6 +356,17 @@ func (m appModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.settings.SaveSetting = m.saveSetting
 					m.settings.SetDimensions(m.width, m.height)
 					return m, m.settings.Init()
+				case dashboard.ChoiceAbandonQuest:
+					notice := "Quest abandoned."
+					if err := app.AbandonActiveQuestToPath(m.dbPath); err != nil {
+						notice = fmt.Sprintf("❌ Failed to abandon quest: %v", err)
+					}
+					next, cmd := m.returnToDashboard()
+					if am, ok := next.(appModel); ok {
+						am.dashboard.StatusNotice = notice
+						next = am
+					}
+					return next, cmd
 				case dashboard.ChoiceQuit:
 					m.exitMessage = "Goodbye, Maia!"
 					return m, tea.Quit
@@ -522,5 +533,17 @@ func (m appModel) render() string {
 	default:
 		view = ""
 	}
-	return mouse.Scan(view)
+	return trimLineEnds(mouse.Scan(view))
+}
+
+// trimLineEnds drops the blank padding at the end of each line; the renderer
+// erases the rest of the line itself. Lines padded to the full terminal width
+// would wrap, pushing the lines below them down, whenever the terminal draws
+// a character wider than it was measured.
+func trimLineEnds(view string) string {
+	lines := strings.Split(view, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " ")
+	}
+	return strings.Join(lines, "\n")
 }

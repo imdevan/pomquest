@@ -23,6 +23,9 @@ const (
 	ChoiceHoard
 	ChoiceSettings
 	ChoiceQuit
+	// ChoiceAbandonQuest is only on the menu while a quest is active. It is
+	// selected once the player has confirmed it.
+	ChoiceAbandonQuest
 )
 
 type menuSelectMsg struct {
@@ -46,19 +49,35 @@ type Model struct {
 	Width            int
 	Height           int
 	Help             help.Model
+
+	// confirmAbandon is the open "abandon quest?" dialog (nil when closed).
+	confirmAbandon *ui.ConfirmationModel
 }
 
 func defaultChoices(isQuesting bool) []string {
-	firstOption := "1. ⚔  New Quest!"
 	if isQuesting {
-		firstOption = "1. ⚔  Continue Quest!"
+		return []string{
+			"1. ⚔  Continue Quest!",
+			"2. 💎 View Dragon Hoard",
+			"3. ⚙  Settings & Config",
+			"4. 🚫 Abandon Quest",
+			"5. 🚪 Quit",
+		}
 	}
 	return []string{
-		firstOption,
+		"1. ⚔  New Quest!",
 		"2. 💎 View Dragon Hoard",
 		"3. ⚙  Settings & Config",
 		"4. 🚪 Quit",
 	}
+}
+
+// menuOrder lists the choice behind each entry of defaultChoices.
+func menuOrder(isQuesting bool) []Choice {
+	if isQuesting {
+		return []Choice{ChoiceQuest, ChoiceHoard, ChoiceSettings, ChoiceAbandonQuest, ChoiceQuit}
+	}
+	return []Choice{ChoiceQuest, ChoiceHoard, ChoiceSettings, ChoiceQuit}
 }
 
 // NewModel initializes a dashboard UI with default menu items.
@@ -106,6 +125,7 @@ func NewModelWithDBPath(cfg domain.Config, dbPath string) Model {
 func (m *Model) SetIsQuesting(isQuesting bool) {
 	m.IsQuesting = isQuesting
 	m.Choices = defaultChoices(m.IsQuesting)
+	m.Cursor = min(m.Cursor, len(m.Choices)-1)
 }
 
 // UpdatePartyData updates party stats displayed on the dashboard.
@@ -141,6 +161,18 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.confirmAbandon != nil {
+		switch msg := msg.(type) {
+		case tea.MouseMsg:
+			return m.updateConfirmAbandon(msg)
+		case tea.KeyMsg:
+			// ctrl+c still quits the app.
+			if msg.Type != tea.KeyCtrlC {
+				return m.updateConfirmAbandon(msg)
+			}
+		}
+	}
+
 	var handled bool
 	if m.Help, handled = m.Help.Update(msg); handled {
 		return m, nil
@@ -164,8 +196,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		menuComp := ui.NewMenuComponent(m.Theme, m.Choices, m.Cursor)
 		menuComp.IDPrefix = "dashboard_menu"
 		if newCursor, clicked := menuComp.HandleMouse(msg); clicked {
-			m.Cursor = newCursor
-			return m.triggerChoiceSelection(Choice(newCursor))
+			return m.selectItem(newCursor)
 		} else if newCursor != m.Cursor {
 			m.Cursor = newCursor
 		}
@@ -195,29 +226,59 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.Cursor = 0
 			}
 
-		case "1":
-			m.Cursor = 0
-			return m.triggerChoiceSelection(ChoiceQuest)
-		case "2":
-			m.Cursor = 1
-			return m.triggerChoiceSelection(ChoiceHoard)
-		case "3":
-			m.Cursor = 2
-			return m.triggerChoiceSelection(ChoiceSettings)
-		case "4":
-			m.Cursor = 3
-			return m.triggerChoiceSelection(ChoiceQuit)
+		case "1", "2", "3", "4", "5":
+			return m.selectItem(int(msg.String()[0] - '1'))
 
 		case "enter", "space":
-			return m.triggerChoiceSelection(Choice(m.Cursor))
+			return m.selectItem(m.Cursor)
 		}
 	}
 
 	return m, nil
 }
 
+// selectItem picks the menu entry at index. Abandoning a quest asks first.
+func (m Model) selectItem(index int) (tea.Model, tea.Cmd) {
+	order := menuOrder(m.IsQuesting)
+	if index < 0 || index >= len(order) {
+		return m, nil
+	}
+	m.Cursor = index
+	if order[index] == ChoiceAbandonQuest {
+		dialog := ui.NewConfirmationModel(
+			"Abandon Quest?",
+			"Your progress on this quest will be lost.\nYour party, coins and supplies are kept.",
+			m.Theme,
+		)
+		m.confirmAbandon = &dialog
+		return m, dialog.Init()
+	}
+	return m.triggerChoiceSelection(order[index])
+}
+
+func (m Model) updateConfirmAbandon(msg tea.Msg) (tea.Model, tea.Cmd) {
+	updated, cmd := m.confirmAbandon.Update(msg)
+	dialog, ok := updated.(ui.ConfirmationModel)
+	if !ok {
+		return m, cmd
+	}
+	m.confirmAbandon = &dialog
+	if cmd == nil {
+		return m, nil
+	}
+	// The dialog reports an answer by quitting; that must not quit the app.
+	if _, answered := cmd().(tea.QuitMsg); answered {
+		m.confirmAbandon = nil
+		if dialog.ChoiceValue() {
+			m.Selected = ChoiceAbandonQuest
+		}
+		return m, nil
+	}
+	return m, cmd
+}
+
 func (m Model) triggerChoiceSelection(choice Choice) (tea.Model, tea.Cmd) {
-	m.FocusedIndex = int(choice)
+	m.FocusedIndex = m.Cursor
 	m.Selected = choice
 	return m, tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg {
 		return menuSelectMsg{choice: choice}
@@ -236,13 +297,17 @@ func (m Model) HelpKeys() []key.Binding {
 	return []key.Binding{
 		help.Bind("↑/↓ k/j", "navigate"),
 		help.Bind("enter/space", "select"),
-		help.Bind("1-4", "quick select"),
+		help.Bind(fmt.Sprintf("1-%d", len(m.Choices)), "quick select"),
 		help.Bind("q/esc", "quit"),
 	}
 }
 
 func (m Model) View() string {
-	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(m.view(), m.Width, m.Height)
+	base := m.view()
+	if m.confirmAbandon != nil && !m.Quitted {
+		base = help.Overlay(base, m.confirmAbandon.View(), m.Width, m.Height)
+	}
+	return m.Help.WithTheme(m.Theme).WithKeys(m.HelpKeys()...).View(base, m.Width, m.Height)
 }
 
 func (m Model) view() string {

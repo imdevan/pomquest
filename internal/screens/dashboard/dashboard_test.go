@@ -291,3 +291,34 @@ func TestDashboardScreen_ContinueQuestOptionWhenActiveQuestAndLivingHeroes(t *te
 		t.Errorf("expected non-nil cmd on selection")
 	}
 }
+
+func TestDashboardScreen_AbandonQuestMenu(t *testing.T) {
+	m := NewModel(domain.DefaultConfig())
+	if strings.Contains(m.View(), "Abandon Quest") {
+		t.Error("expected no Abandon Quest option without an active quest")
+	}
+
+	m.SetIsQuesting(true)
+	runeKey := func(r rune) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}} }
+
+	updated, _ := m.Update(runeKey('5'))
+	if got := updated.(Model).Selected; got != ChoiceQuit {
+		t.Errorf("expected 5 to quit while questing, got %v", got)
+	}
+
+	updated, _ = m.Update(runeKey('4'))
+	asking := updated.(Model)
+	if asking.Selected >= 0 {
+		t.Errorf("expected nothing selected before confirming, got %v", asking.Selected)
+	}
+
+	// Highlighting Yes with the arrow keys and pressing enter confirms.
+	updated, _ = asking.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	updated, cmd := updated.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if got := updated.(Model).Selected; got != ChoiceAbandonQuest {
+		t.Errorf("expected ChoiceAbandonQuest after confirming, got %v", got)
+	}
+	if cmd != nil {
+		t.Error("expected confirming not to quit the app")
+	}
+}

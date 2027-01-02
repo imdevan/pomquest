@@ -388,3 +388,64 @@ func TestAppModel_TimeFlagSetsNewQuestLength(t *testing.T) {
 		t.Fatalf("state %v, total %ds; want questing with 5s", m.state, m.questing.ProgressData.TotalSecs)
 	}
 }
+
+func TestAppModel_AbandonQuest(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "abandon_quest_test.db")
+	hero := app.Hero{
+		Creature: app.Creature{Noun: app.Noun{Name: "Gimli"}, HP: 10, MaxHP: 10},
+		Class:    "barbarian",
+	}
+	if err := app.SaveRecruitedHeroToPath(dbPath, 0, hero); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.SaveActiveQuestToPath(dbPath, app.Quest{Title: "The Sunken Tomb", Status: "Active", DungeonState: "InRoom"}); err != nil {
+		t.Fatal(err)
+	}
+
+	m := newAppModelWithDB(domain.DefaultConfig(), dbPath)
+	press := func(msg tea.KeyMsg) {
+		t.Helper()
+		updated, _ := m.Update(msg)
+		m = updated.(appModel)
+	}
+	runeKey := func(r rune) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}} }
+
+	// Declining (n, esc, or enter on the default answer) keeps the quest.
+	for _, no := range []tea.KeyMsg{runeKey('n'), {Type: tea.KeyEscape}, {Type: tea.KeyEnter}} {
+		press(runeKey('4'))
+		if !strings.Contains(m.View(), "Abandon Quest?") {
+			t.Fatalf("expected confirmation dialog, got:\n%s", m.View())
+		}
+		press(no)
+		if strings.Contains(m.View(), "Abandon Quest?") || !m.dashboard.IsQuesting || m.state != screenDashboard {
+			t.Fatalf("%q: expected dialog closed and quest kept", no.String())
+		}
+	}
+
+	press(runeKey('4'))
+	press(runeKey('y'))
+	if m.state != screenDashboard || m.dashboard.IsQuesting {
+		t.Fatalf("expected dashboard without a quest, state=%v questing=%v", m.state, m.dashboard.IsQuesting)
+	}
+	if view := m.View(); !strings.Contains(view, "New Quest!") || !strings.Contains(view, "Quest abandoned.") {
+		t.Errorf("expected New Quest option and notice, got:\n%s", view)
+	}
+
+	state, err := app.LoadActiveGameStateFromPath(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.CurrentQuest == nil || state.CurrentQuest.Status != "Abandoned" {
+		t.Errorf("expected saved quest to be Abandoned, got %+v", state.CurrentQuest)
+	}
+	party, _ := app.LoadActivePartyFromPath(dbPath)
+	if !app.HasLivingPartyMembers(party) {
+		t.Error("expected the party to survive abandoning a quest")
+	}
+}
+
+func TestTrimLineEnds(t *testing.T) {
+	if got, want := trimLineEnds("  a b  \n   \nc"), "  a b\n\nc"; got != want {
+		t.Errorf("trimLineEnds = %q, want %q", got, want)
+	}
+}

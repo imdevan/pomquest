@@ -155,7 +155,7 @@ type Quest struct {
 	CurrentRoom     int    `gorm:"default:1"`
 	DungeonState    string `gorm:"size:32;default:'Entering'"`
 	Weather         string `gorm:"size:32;default:'Sunny'"`
-	Status          string `gorm:"size:32;default:'Available'"` // Available, Active, Completed, Failed
+	Status          string `gorm:"size:32;default:'Available'"` // Available, Active, Completed, Failed, Abandoned
 	Difficulty      int    `gorm:"default:1"`
 	RewardGold      int    `gorm:"default:0"`
 	// Floor is stored as JSON and starts over with each exploring timer.

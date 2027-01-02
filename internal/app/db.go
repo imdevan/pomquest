@@ -566,6 +566,31 @@ func SaveActiveQuest(db *gorm.DB, quest Quest) (Quest, error) {
 	return quest, nil
 }
 
+// AbandonActiveQuest marks the current quest as abandoned so it can no longer be
+// continued. The party is left as it is. It does nothing without a quest.
+func AbandonActiveQuest(db *gorm.DB) error {
+	state, err := LoadActiveGameState(db)
+	if err != nil {
+		return err
+	}
+	if state.CurrentQuest == nil {
+		return nil
+	}
+	return db.Model(&Quest{}).Where("id = ?", state.CurrentQuest.ID).Update("status", "Abandoned").Error
+}
+
+// AbandonActiveQuestToPath opens DB at dbPath and abandons the current quest.
+func AbandonActiveQuestToPath(dbPath string) error {
+	if dbPath == "" {
+		dbPath = DefaultDBPath()
+	}
+	db, err := InitDB(dbPath)
+	if err != nil {
+		return err
+	}
+	return AbandonActiveQuest(db)
+}
+
 // HasLivingPartyMembers returns true if at least one hero in the party is alive.
 func HasLivingPartyMembers(party Party) bool {
 	for _, h := range party.Heroes {
